@@ -1,6 +1,44 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { LogIn, LogOut } from 'lucide-react'
 import { initialsFor, useCloudAuth, type CloudAccount } from '@/state/cloud/auth'
+import { TrashIcon } from './icons'
+
+interface AccountActionProps {
+  label: string
+  hint?: string
+  disabled?: boolean
+  danger?: boolean
+  onClick?: () => void
+  children: ReactNode
+}
+
+/** Acción de la cuenta como ícono, con el texto en un tooltip al pasar el mouse. */
+function AccountAction({
+  label,
+  hint,
+  disabled = false,
+  danger = false,
+  onClick,
+  children,
+}: AccountActionProps) {
+  return (
+    <span className={`account-action${danger ? ' account-action--danger' : ''}`}>
+      <button
+        type="button"
+        className="icon-button account-action__button"
+        aria-label={hint ? `${label} (${hint})` : label}
+        onClick={onClick}
+        disabled={disabled}
+      >
+        {children}
+      </button>
+      <span className="account-action__tip" aria-hidden="true">
+        {label}
+        {hint && <span className="account-action__hint">{hint}</span>}
+      </span>
+    </span>
+  )
+}
 
 function AccountAvatar({ account }: { account: CloudAccount }) {
   const [failed, setFailed] = useState(false)
@@ -50,6 +88,23 @@ export function AccountSection() {
                 <p className="type-caption type-muted account-email">{account.email}</p>
               )}
             </div>
+            <div className="account-actions">
+              <AccountAction
+                label={busy ? 'Cerrando sesión…' : 'Cerrar sesión'}
+                onClick={() => void signOut()}
+                disabled={busy}
+              >
+                <LogOut />
+              </AccountAction>
+              <AccountAction
+                label="Borrar mi cuenta y mis datos"
+                hint="Próximamente"
+                danger
+                disabled
+              >
+                <TrashIcon />
+              </AccountAction>
+            </div>
           </div>
 
           {rowState === 'error' && rowError && (
@@ -57,26 +112,6 @@ export function AccountSection() {
               {rowError}
             </p>
           )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary btn--sm"
-              onClick={() => void signOut()}
-              disabled={busy}
-            >
-              <LogOut />
-              {busy ? 'Cerrando sesión…' : 'Cerrar sesión'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost-danger btn--sm account-delete"
-              disabled
-              title="Próximamente: se habilita junto con el borrado de cuenta."
-            >
-              Borrar mi cuenta y mis datos
-            </button>
-          </div>
         </>
       ) : (
         <>

@@ -733,13 +733,77 @@
     padding: 0;
   }
 
-  .account-delete:disabled {
-    opacity: 0.5;
+  .account-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 0.15rem;
+  }
+
+  /* Acciones de cuenta como íconos: el texto aparece en un tooltip debajo. */
+  .account-action {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .account-action__button:disabled {
+    opacity: 0.45;
     cursor: not-allowed;
   }
 
-  .account-delete:disabled:hover {
-    transform: none;
+  .account-action__button:disabled:hover {
+    background-color: transparent;
+    color: var(--color-muted);
+  }
+
+  .account-action--danger .account-action__button:hover:not(:disabled) {
+    background-color: var(--button-danger-bg-hover);
+    color: var(--button-danger-fg);
+  }
+
+  .account-action__tip {
+    position: absolute;
+    top: calc(100% + 0.45rem);
+    right: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 0.06rem;
+    width: max-content;
+    max-width: 13rem;
+    padding: 0.34rem 0.62rem;
+    border: var(--border-hairline) solid var(--card-border-color);
+    border-radius: var(--control-option-radius);
+    background-color: var(--tooltip-bg);
+    color: var(--tooltip-fg);
+    font-family: var(--theme-font-sans);
+    font-size: var(--type-micro-size);
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: left;
+    box-shadow: var(--card-shadow);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-0.2rem);
+    pointer-events: none;
+    transition:
+      opacity var(--motion-fast) ease,
+      transform var(--motion-fast) ease,
+      visibility var(--motion-fast);
+  }
+
+  .account-action:hover .account-action__tip,
+  .account-action:focus-within .account-action__tip {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+  }
+
+  .account-action__hint {
+    font-size: var(--type-eyebrow-size);
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    opacity: 0.72;
   }
 
   /* Selector de vistas (Bosque / Estadísticas). */

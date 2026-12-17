@@ -409,7 +409,7 @@ Se actualiza al cerrar cada función (no antes).
 
 | Función | Estado |
 | --- | --- |
-| F1 Cuenta y sesión con Google | Código listo (cliente, RLS/RPC en `0001_cloud_foundation.sql`, card en Ajustes y tests; `lint`/`test`/`build` verdes). Falta la prueba manual con Google real: [`cloud-setup.md`](./cloud-setup.md) |
+| F1 Cuenta y sesión con Google | Hecho (2026-12-16): login con Google, fila en `user_state` (`schema_version = 0`), RLS/RPC en `0001_cloud_foundation.sql`, card en Ajustes y tests. Probado a mano en local y en producción (commit `342bba7`). Configuración en [`cloud-setup.md`](./cloud-setup.md) |
 | F2 Primera subida y adopción de datos locales | Pendiente |
 | F3 Leer en otro dispositivo | Pendiente |
 | F4 Subir cambios y funcionar sin red | Pendiente |
