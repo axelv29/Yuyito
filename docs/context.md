@@ -37,7 +37,7 @@ supabase/      migraciones SQL de la nube (v0.2)
 src/
   config/      datos del juego: grilla, duraciones, umbrales, zoom y límites de sesión
   state/       tipos, store, persistencia y selectores
-    cloud/     cliente de Supabase, sesión de cuenta y lectura del estado remoto (v0.2)
+    cloud/     cliente de Supabase, sesión, lectura y adopción del estado remoto (v0.2)
   logic/       funciones puras: timer, growth, stats, placement, day, streak, zoom, history
   render/      isometría, atlas y dibujo del canvas
   styles/      tokens del tema visual (colores, fuentes, forma)
@@ -88,7 +88,8 @@ Dirección de dependencias: `config` no importa nada; `logic` importa `config` y
 - Las estadísticas se derivan; no guardar contadores duplicados. `matureTrees`, `growingTrees` y `witheredTrees` se cuentan por separado.
 - Al rehidratar, reconciliar: enfoque vencido → completar; descanso vencido → cerrar; pausado → no completar.
 - Datos dañados de la versión actual: rescatar con `migrate()` los elementos válidos, copiar el original a `yuyito.broken` y reescribir el guardado ya sano (aviso “recuperamos lo que se pudo”); si no se rescata nada, copiar y reiniciar. Versión más nueva: avisar y bloquear escrituras sin tocar el original. localStorage bloqueado o lleno: avisar y seguir en memoria.
-- Lectura desde la nube (v0.2): al iniciar con sesión, si el dispositivo no tiene progreso local, se lee `user_state`, se valida con `isPersistedState()`, se migra con `migrate()` y se aplica conservando el tema y la racha locales (`display`, `streakIntroShownOn`); después se llama a `reconcile(now)`. Si el documento remoto no valida no se escribe nada y se sigue con lo local; si `schema_version` remota es mayor que la del cliente, se bloquean escrituras y se avisa con botón Recargar. Un dispositivo con datos locales no se pisa (la adopción y la fusión son de F2/F5).
+- Lectura desde la nube (v0.2): al iniciar con sesión, si el dispositivo no tiene progreso local, se lee `user_state`, se valida con `isPersistedState()`, se migra con `migrate()` y se aplica conservando el tema y la racha locales (`display`, `streakIntroShownOn`); después se llama a `reconcile(now)`. Si el documento remoto no valida no se escribe nada y se sigue con lo local; si `schema_version` remota es mayor que la del cliente, se bloquean escrituras y se avisa con botón Recargar.
+- Primera subida y adopción (F2, v0.2): cuando el dispositivo y la nube tienen datos distintos se pregunta siempre (Fusionar recomendada con la misma cuenta, Usar los de la nube, Subir los de este dispositivo; si el dispositivo pertenece a otra cuenta se recomienda usar la nube o empezar de cero). Antes de cualquier escritura se guarda una copia local `yuyito.pre-cloud-<fecha ISO>` (mientras exista se puede «Volver atrás» o «Descartar copia»); la copia local no se toca hasta confirmar. La subida es solo por RPC `save_user_state` con control de revisión (`revision`), respaldo remoto previo en `user_state_backup` y tope de 4 MB; un conflicto vuelve a ofrecer opciones con la versión nueva. El dueño del guardado local se anota en `yuyito.cloud-owner` (fuera de `PersistedV10`) y no se borra al cerrar sesión; al entrar con otra cuenta se vuelve a preguntar. La fusión de esta función es provisional por unión; la fusión por entidad con marcas de tiempo y lápidas llega en F5.
 
 ### Isometría
 

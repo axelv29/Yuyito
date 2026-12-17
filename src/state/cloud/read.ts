@@ -1,32 +1,31 @@
-import { create } from 'zustand'
 import { getSupabase } from './client'
-import { isPersistedState, migrate, PERSIST_VERSION } from '@/state/persist'
+import {
+  openCloudAdoption,
+  planAdoption,
+  readCloudOwnerId,
+  resetCloudAdopt,
+  writeCloudOwnerId,
+} from './adopt'
+import {
+  initialCloudReadState,
+  useCloudRead,
+  type CloudReadNotice,
+  type CloudReadPhase,
+} from './readStatus'
+import {
+  composeAdoptedState,
+  interpretRemoteRow,
+  isPristineState,
+  snapshotPersisted,
+  type RemoteReadResult,
+} from './state'
 import { useStore } from '@/state/store'
 import type { PersistedV10 } from '@/state/types'
 
-export type RemoteReadResult =
-  | { kind: 'empty' }
-  | { kind: 'future'; version: number }
-  | { kind: 'invalid' }
-  | { kind: 'valid'; state: PersistedV10 }
-  | { kind: 'recovered'; state: PersistedV10 }
-
-export type CloudReadNotice =
-  { kind: 'read-failed' } | { kind: 'future'; version: number } | { kind: 'recovered' }
-
-export type CloudReadPhase = 'idle' | 'reading' | 'done' | 'error'
-
-interface CloudReadState {
-  phase: CloudReadPhase
-  /** La fila remota es de una versión más nueva: no se debe escribir en la nube. */
-  writesBlocked: boolean
-  notice: CloudReadNotice | null
-  dismissNotice: () => void
-}
-
-function initialReadState(): Pick<CloudReadState, 'phase' | 'writesBlocked' | 'notice'> {
-  return { phase: 'idle', writesBlocked: false, notice: null }
-}
+export { useCloudRead }
+export type { CloudReadNotice, CloudReadPhase }
+export { interpretRemoteRow, isPristineState, composeAdoptedState }
+export type { RemoteReadResult }
 
 const CLOUD_READ_TIMEOUT_MS = 8000
 
@@ -34,84 +33,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-/** Misma forma general que exige el rescate del guardado local. */
-function hasSaveShape(value: unknown): value is Record<string, unknown> {
-  return (
-    isRecord(value) &&
-    Array.isArray(value.forests) &&
-    Array.isArray(value.trees) &&
-    Array.isArray(value.sessions) &&
-    Array.isArray(value.plans)
-  )
-}
-
-/**
- * Interpreta la fila de `user_state` sin tocar nada. `schema_version = 0` es la
- * fila reservada de F1; una versión mayor avisa para recargar; un documento con
- * algún elemento dañado se rescata igual que el guardado local.
- */
-export function interpretRemoteRow(row: unknown): RemoteReadResult {
-  if (!isRecord(row)) {
-    return { kind: 'invalid' }
+function positiveRevision(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1) {
+    return value
   }
-
-  const schemaVersion = row.schema_version
-  if (typeof schemaVersion !== 'number' || !Number.isInteger(schemaVersion) || schemaVersion < 0) {
-    return { kind: 'invalid' }
-  }
-
-  if (schemaVersion > PERSIST_VERSION) {
-    return { kind: 'future', version: schemaVersion }
-  }
-
-  if (schemaVersion === 0) {
-    return { kind: 'empty' }
-  }
-
-  const state = row.state
-  if (isPersistedState(state)) {
-    return { kind: 'valid', state }
-  }
-
-  if (isRecord(state) && typeof state.version === 'number' && state.version > PERSIST_VERSION) {
-    return { kind: 'future', version: state.version }
-  }
-
-  if (hasSaveShape(state)) {
-    try {
-      const recovered = migrate(state, schemaVersion)
-      if (isPersistedState(recovered)) {
-        return { kind: 'recovered', state: recovered }
-      }
-    } catch {
-      // Cae como inválido abajo.
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const parsed = Number(value)
+    if (Number.isSafeInteger(parsed) && parsed >= 1) {
+      return parsed
     }
   }
-
-  return { kind: 'invalid' }
-}
-
-/** Un dispositivo sin progreso propio todavía (o con un bosque recién creado). */
-export function isPristineState(
-  state: Pick<PersistedV10, 'trees' | 'sessions' | 'plans' | 'active' | 'activePlanId'>,
-): boolean {
-  return (
-    state.trees.length === 0 &&
-    state.sessions.length === 0 &&
-    state.plans.length === 0 &&
-    state.active === null &&
-    state.activePlanId === null
-  )
-}
-
-/** El estado remoto manda, salvo lo que por diseño no viaja (tema y racha). */
-export function composeAdoptedState(remote: PersistedV10, local: PersistedV10): PersistedV10 {
-  return {
-    ...remote,
-    version: PERSIST_VERSION,
-    display: local.display,
-    streakIntroShownOn: local.streakIntroShownOn,
-  }
+  return null
 }
 
 /**
@@ -136,49 +68,86 @@ export function adoptRemoteState(remote: PersistedV10, now: number): boolean {
 }
 
 /**
- * Procesa la fila remota: si se puede y este dispositivo está limpio, la baja;
- * si está dañada o es de una versión futura, no escribe nada y avisa.
+ * Procesa la fila remota: baja si el dispositivo está limpio, pregunta si hay
+ * datos en los dos lados (F2), y si la fila está dañada o es de una versión
+ * futura no escribe nada y avisa.
  */
-export function handleRemoteRow(row: unknown, now: number): RemoteReadResult {
+export function handleRemoteRow(
+  row: unknown,
+  now: number,
+  userId: string | null = null,
+): RemoteReadResult {
   const result = interpretRemoteRow(row)
 
-  switch (result.kind) {
-    case 'future':
-      useCloudRead.setState({
-        phase: 'done',
-        writesBlocked: true,
-        notice: { kind: 'future', version: result.version },
-      })
-      break
-    case 'invalid':
-      useCloudRead.setState({
-        phase: 'error',
-        notice: { kind: 'read-failed' },
-      })
-      break
-    case 'empty':
-      useCloudRead.setState({ phase: 'done', notice: null })
-      break
-    case 'valid':
-    case 'recovered': {
-      const applied = adoptRemoteState(result.state, now)
-      useCloudRead.setState({
-        phase: 'done',
-        notice: result.kind === 'recovered' && applied ? { kind: 'recovered' } : null,
-      })
-      break
-    }
+  if (result.kind === 'future') {
+    resetCloudAdopt()
+    useCloudRead.setState({
+      phase: 'done',
+      writesBlocked: true,
+      notice: { kind: 'future', version: result.version },
+    })
+    return result
   }
 
+  if (result.kind === 'invalid') {
+    resetCloudAdopt()
+    useCloudRead.setState({
+      phase: 'error',
+      writesBlocked: false,
+      notice: { kind: 'read-failed' },
+    })
+    return result
+  }
+
+  const record = isRecord(row) ? row : {}
+  const revision = positiveRevision(record.revision)
+  const schemaVersion =
+    typeof record.schema_version === 'number' && Number.isInteger(record.schema_version)
+      ? record.schema_version
+      : 0
+  const local = snapshotPersisted(useStore.getState())
+  const plan = planAdoption({
+    local,
+    remote: result,
+    revision,
+    schemaVersion,
+    ownerId: readCloudOwnerId(),
+    userId,
+  })
+
+  if (plan.action === 'adopt') {
+    const applied = adoptRemoteState(plan.state, now)
+    if (applied && userId) {
+      writeCloudOwnerId(userId)
+    }
+    useCloudRead.setState({
+      phase: 'done',
+      writesBlocked: false,
+      notice: result.kind === 'recovered' && applied ? { kind: 'recovered' } : null,
+    })
+    return result
+  }
+
+  if (plan.action === 'none') {
+    if (plan.markOwner && userId) {
+      writeCloudOwnerId(userId)
+    }
+    useCloudRead.setState({
+      phase: 'done',
+      writesBlocked: false,
+      notice: result.kind === 'recovered' ? { kind: 'recovered' } : null,
+    })
+    return result
+  }
+
+  openCloudAdoption(plan.offer, userId)
+  useCloudRead.setState({
+    phase: 'done',
+    writesBlocked: false,
+    notice: result.kind === 'recovered' ? { kind: 'recovered' } : null,
+  })
   return result
 }
-
-export const useCloudRead = create<CloudReadState>((set) => ({
-  ...initialReadState(),
-
-  // La versión futura solo se resuelve actualizando la app: no se descarta.
-  dismissNotice: () => set((state) => (state.notice?.kind === 'future' ? state : { notice: null })),
-}))
 
 let runId = 0
 let readTimer: ReturnType<typeof setTimeout> | null = null
@@ -190,11 +159,12 @@ function clearReadTimer(): void {
   }
 }
 
-/** Descarta lecturas en curso y deja el aviso de nube como al principio. */
+/** Descarta lecturas y ofertas en curso y deja el aviso de nube como al principio. */
 export function resetCloudRead(): void {
   runId += 1
   clearReadTimer()
-  useCloudRead.setState(initialReadState())
+  resetCloudAdopt()
+  useCloudRead.setState(initialCloudReadState())
 }
 
 /**
@@ -210,6 +180,7 @@ export async function startCloudRead(userId: string): Promise<void> {
 
   const currentRun = ++runId
   clearReadTimer()
+  resetCloudAdopt()
   useCloudRead.setState({ phase: 'reading', writesBlocked: false, notice: null })
 
   const fail = () => {
@@ -239,7 +210,7 @@ export async function startCloudRead(userId: string): Promise<void> {
   try {
     const { data, error } = await supabase
       .from('user_state')
-      .select('state, schema_version')
+      .select('state, schema_version, revision')
       .eq('user_id', userId)
       .maybeSingle()
 
@@ -255,11 +226,13 @@ export async function startCloudRead(userId: string): Promise<void> {
     }
 
     if (!data) {
-      useCloudRead.setState({ phase: 'done', notice: null })
+      // La fila todavía no existe (carrera con ensure_user_state): se trata
+      // como fila vacía; la subida vuelve a pedir la revisión antes de escribir.
+      handleRemoteRow({ state: null, schema_version: 0, revision: 0 }, Date.now(), userId)
       return
     }
 
-    handleRemoteRow(data, Date.now())
+    handleRemoteRow(data, Date.now(), userId)
   } catch {
     fail()
   }

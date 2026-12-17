@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BreakPrompt } from '@/components/BreakPrompt'
+import { CloudAdoptDialog } from '@/components/CloudAdoptDialog'
 import { CloudNotice } from '@/components/CloudNotice'
+import { PreCloudBackupNotice } from '@/components/PreCloudBackupNotice'
 import { CompletionToast } from '@/components/CompletionToast'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DevPanel } from '@/components/DevPanel'
@@ -548,6 +550,7 @@ function App() {
 
       <StorageNotice />
       <CloudNotice />
+      <PreCloudBackupNotice />
       {notificationHint && (
         <NotificationNotice
           message={notificationHint}
@@ -684,6 +687,7 @@ function App() {
           onStart={handleStartSession}
         />
       )}
+      <CloudAdoptDialog />
     </div>
   )
 }
