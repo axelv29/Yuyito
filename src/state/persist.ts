@@ -1,5 +1,10 @@
 import { createJSONStorage, type StateStorage } from 'zustand/middleware'
-import { DEFAULT_FOREST_NAME, DEFAULT_FOREST_SIZE, FOREST_SIZES } from '@/config/forest'
+import {
+  DEFAULT_FOREST_NAME,
+  DEFAULT_FOREST_SIZE,
+  FOREST_GOAL_HOURS_MAX,
+  FOREST_SIZES,
+} from '@/config/forest'
 import { GRID_COLS, GRID_ROWS } from '@/config/grid'
 import {
   SESSION_MAX_OPEN_TREES,
@@ -18,7 +23,7 @@ import type {
   Forest,
   LegacySessionPlan,
   LegacyTree,
-  PersistedV9,
+  PersistedV10,
   PlantingItem,
   PomodoroSettings,
   SessionMode,
@@ -32,7 +37,7 @@ import type {
 import { DEFAULT_DISPLAY_SETTINGS, DEFAULT_POMODORO_SETTINGS } from './types'
 
 export const STORAGE_KEY = 'yuyito'
-export const PERSIST_VERSION = 9
+export const PERSIST_VERSION = 10
 
 export const DEFAULT_FOREST_ID = 'forest-default'
 
@@ -46,13 +51,14 @@ export function createDefaultForest(createdAt = 0): Forest {
     createdAt,
     endsOn: null,
     goalHours: null,
+    weeklyGoalHours: null,
     archivedAt: null,
   }
 }
 
-export function emptyState(): PersistedV9 {
+export function emptyState(): PersistedV10 {
   return {
-    version: 9,
+    version: 10,
     forests: [createDefaultForest()],
     activeForestId: DEFAULT_FOREST_ID,
     trees: [],
@@ -316,7 +322,20 @@ function isStoredActiveSessionBase(value: unknown): value is Omit<
   )
 }
 
-function isForest(value: unknown): value is Forest {
+function isGoalHours(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+}
+
+function normalizeGoalHours(value: unknown): number | null {
+  return isGoalHours(value) ? Math.min(Math.round(value), FOREST_GOAL_HOURS_MAX) : null
+}
+
+type ForestShape = Omit<Forest, 'goalHours' | 'weeklyGoalHours'> & {
+  goalHours: unknown
+  weeklyGoalHours?: unknown
+}
+
+function hasForestShape(value: unknown): value is ForestShape {
   return (
     isRecord(value) &&
     typeof value.id === 'string' &&
@@ -326,11 +345,15 @@ function isForest(value: unknown): value is Forest {
     isForestSize(value.size) &&
     typeof value.createdAt === 'number' &&
     (value.endsOn === null || isDateKey(value.endsOn)) &&
-    (value.goalHours === null ||
-      (typeof value.goalHours === 'number' &&
-        Number.isFinite(value.goalHours) &&
-        value.goalHours > 0)) &&
     (value.archivedAt === null || typeof value.archivedAt === 'number')
+  )
+}
+
+function isForest(value: unknown): value is Forest {
+  return (
+    hasForestShape(value) &&
+    (value.goalHours === null || isGoalHours(value.goalHours)) &&
+    (value.weeklyGoalHours === null || isGoalHours(value.weeklyGoalHours))
   )
 }
 
@@ -517,7 +540,7 @@ function isPomodoroSettings(value: unknown): value is PomodoroSettings {
 }
 
 /** Valida el estado completo; se usa al leer la versión actual. */
-export function isPersistedState(value: unknown): value is PersistedV9 {
+export function isPersistedState(value: unknown): value is PersistedV10 {
   return (
     isRecord(value) &&
     value.version === PERSIST_VERSION &&
@@ -617,7 +640,7 @@ function buildLegacyPlanting(
  * esperada. Los datos anteriores a la v3 se agrupan en un bosque inicial de
  * 8×8; los árboles huérfanos se recuperan en lugar de perderse.
  */
-export function migrate(persisted: unknown, _version: number): PersistedV9 {
+export function migrate(persisted: unknown, _version: number): PersistedV10 {
   const data = isRecord(persisted) ? persisted : {}
 
   const settings = isPomodoroSettings(data.settings)
@@ -629,7 +652,19 @@ export function migrate(persisted: unknown, _version: number): PersistedV9 {
   const streakIntroShownOn = isDateKey(data.streakIntroShownOn) ? data.streakIntroShownOn : null
 
   const forests: Forest[] = Array.isArray(data.forests)
-    ? data.forests.filter(isForest).map((forest) => ({ ...forest }))
+    ? data.forests.flatMap((value) => {
+        if (!hasForestShape(value)) {
+          return []
+        }
+
+        return [
+          {
+            ...value,
+            goalHours: normalizeGoalHours(value.goalHours),
+            weeklyGoalHours: normalizeGoalHours(value.weeklyGoalHours),
+          },
+        ]
+      })
     : []
 
   const rawTrees = Array.isArray(data.trees) ? data.trees : []
@@ -853,7 +888,7 @@ export function migrate(persisted: unknown, _version: number): PersistedV9 {
   const activeForestId = active?.forestId ?? savedActiveForestId ?? fallbackId ?? null
 
   return {
-    version: 9,
+    version: 10,
     forests,
     activeForestId,
     trees,
@@ -920,7 +955,7 @@ function hasSaveShape(value: unknown): value is Record<string, unknown> {
  * entero. `migrate` ya descarta elemento por elemento; si aun así el
  * resultado no es un estado íntegro, no se rescata nada.
  */
-function recoverState(state: unknown): PersistedV9 | null {
+function recoverState(state: unknown): PersistedV10 | null {
   if (!hasSaveShape(state)) {
     return null
   }
@@ -1076,4 +1111,4 @@ export function createSafeStorage(
 }
 
 export const safeStorage = createSafeStorage()
-export const persistStorage = createJSONStorage<PersistedV9>(() => safeStorage)
+export const persistStorage = createJSONStorage<PersistedV10>(() => safeStorage)

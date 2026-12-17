@@ -50,7 +50,7 @@ import type {
   Forest,
   NewForestInput,
   NewSessionInput,
-  PersistedV9,
+  PersistedV10,
   PlantingItem,
   PomodoroSettings,
   SessionPlan,
@@ -74,7 +74,7 @@ export interface Notice {
   text: string
 }
 
-interface StoreState extends PersistedV9 {
+interface StoreState extends PersistedV10 {
   pendingBreak: boolean
   /** El usuario decidió continuar un ciclo indefinido; falta el descanso antes del siguiente bloque. */
   pendingOpenContinue: boolean
@@ -532,6 +532,10 @@ export const useStore = create<StoreState>()(
             typeof input.goalHours === 'number' && input.goalHours > 0
               ? Math.min(Math.round(input.goalHours), FOREST_GOAL_HOURS_MAX)
               : null
+          const weeklyGoalHours =
+            typeof input.weeklyGoalHours === 'number' && input.weeklyGoalHours > 0
+              ? Math.min(Math.round(input.weeklyGoalHours), FOREST_GOAL_HOURS_MAX)
+              : null
           const forest: Forest = {
             id: makeId(),
             name,
@@ -540,6 +544,7 @@ export const useStore = create<StoreState>()(
             createdAt: now,
             endsOn: input.endsOn,
             goalHours,
+            weeklyGoalHours,
             archivedAt: null,
           }
 
@@ -568,6 +573,10 @@ export const useStore = create<StoreState>()(
             typeof input.goalHours === 'number' && input.goalHours > 0
               ? Math.min(Math.round(input.goalHours), FOREST_GOAL_HOURS_MAX)
               : null
+          const weeklyGoalHours =
+            typeof input.weeklyGoalHours === 'number' && input.weeklyGoalHours > 0
+              ? Math.min(Math.round(input.weeklyGoalHours), FOREST_GOAL_HOURS_MAX)
+              : null
 
           set((state) => ({
             forests: state.forests.map((forest) =>
@@ -580,6 +589,7 @@ export const useStore = create<StoreState>()(
                     size: forest.size,
                     endsOn: input.endsOn,
                     goalHours,
+                    weeklyGoalHours,
                   }
                 : forest,
             ),

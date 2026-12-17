@@ -312,6 +312,42 @@ export function forestFocus(
   )
 }
 
+/** Minutos completados en la semana local (lunes a domingo) del día dado. */
+export function weekFocusMinutes(days: ReadonlyMap<number, DayFocus>, today: number): number {
+  const start = startOfWeek(today)
+  let total = 0
+
+  for (let offset = 0; offset < 7; offset += 1) {
+    total += days.get(start + offset)?.minutes ?? 0
+  }
+
+  return total
+}
+
+export interface GoalProgress {
+  doneMin: number
+  goalMin: number
+  remainingMin: number
+  /** Proporción cumplida entre 0 y 1. */
+  ratio: number
+  reached: boolean
+}
+
+/** Avance hacia una meta en horas: minutos hechos, restantes y proporción. */
+export function goalProgress(doneMin: number, goalHours: number): GoalProgress {
+  const done = Math.max(0, Math.round(doneMin))
+  const goalMin = Math.max(1, Math.round(goalHours * 60))
+  const remainingMin = Math.max(0, goalMin - done)
+
+  return {
+    doneMin: done,
+    goalMin,
+    remainingMin,
+    ratio: Math.min(1, done / goalMin),
+    reached: done >= goalMin,
+  }
+}
+
 /** "45 min", "1 h 20 min" o "2 h". */
 export function formatFocusMinutes(minutes: number): string {
   const total = Math.max(0, Math.round(minutes))

@@ -14,6 +14,7 @@ import {
   forestFocus,
   formatFocusHours,
   formatFocusMinutes,
+  goalProgress,
   heatmapWeeks,
   monthDays,
   statusCounts,
@@ -21,6 +22,7 @@ import {
   studyStreak,
   summarizeStats,
   weekDays,
+  weekFocusMinutes,
 } from '@/logic/stats'
 import { selectActiveForest } from '@/state/selectors'
 import { useStore } from '@/state/store'
@@ -126,6 +128,7 @@ export function StatsPanel({ now, view, onChangeView }: StatsPanelProps) {
     () => forestFocus(sessions, trees, forests),
     [sessions, trees, forests],
   )
+  const weeklyMinutes = useMemo(() => weekFocusMinutes(days, today), [days, today])
   const heatmap = useMemo(() => heatmapWeeks(days, today), [days, today])
   const week = useMemo(() => weekDays(weekAnchor, days, today), [weekAnchor, days, today])
   const month = useMemo(
@@ -156,6 +159,10 @@ export function StatsPanel({ now, view, onChangeView }: StatsPanelProps) {
   const favorite = forestsWithMinutes[0] ?? null
   const showForests = forests.length > 1
   const showForestDonut = effectiveScope === 'all' && showForests && forestsWithMinutes.length > 1
+  const goalHours = effectiveScope === 'forest' ? (activeForest?.goalHours ?? null) : null
+  const weeklyGoalHours =
+    effectiveScope === 'forest' ? (activeForest?.weeklyGoalHours ?? null) : null
+  const showGoals = goalHours !== null || weeklyGoalHours !== null
 
   const topForests = forestsWithMinutes.slice(0, 5)
   const otherForests = forestsWithMinutes.slice(5)
@@ -266,6 +273,31 @@ export function StatsPanel({ now, view, onChangeView }: StatsPanelProps) {
           }
         />
       </div>
+
+      {showGoals && (
+        <article className="card mt-4">
+          <p className="eyebrow">Metas</p>
+          <h3 className="type-title mt-1">Progreso del bosque</h3>
+          <div className="goal-progress">
+            {goalHours !== null && (
+              <GoalRing
+                label="Meta global"
+                doneMin={summary.totalMinutes}
+                goalHours={goalHours}
+                note="Enfoque acumulado en este bosque"
+              />
+            )}
+            {weeklyGoalHours !== null && (
+              <GoalRing
+                label="Meta semanal"
+                doneMin={weeklyMinutes}
+                goalHours={weeklyGoalHours}
+                note="Se reinicia cada lunes"
+              />
+            )}
+          </div>
+        </article>
+      )}
 
       <article className="card mt-4">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
@@ -425,6 +457,53 @@ interface StatCardProps {
   value: string
   unit: string
   detail: string
+}
+
+const GOAL_RING_RADIUS = 42
+const GOAL_RING_CIRCUMFERENCE = 2 * Math.PI * GOAL_RING_RADIUS
+
+interface GoalRingProps {
+  label: string
+  doneMin: number
+  goalHours: number
+  note: string
+}
+
+/** Rueda de avance hacia una meta: porcentaje en el centro y cuánto falta al lado. */
+function GoalRing({ label, doneMin, goalHours, note }: GoalRingProps) {
+  const progress = goalProgress(doneMin, goalHours)
+  const percent = Math.round(progress.ratio * 100)
+  const amount = `${formatFocusMinutes(progress.doneMin)} de ${formatFocusMinutes(progress.goalMin)}`
+  const status = progress.reached
+    ? 'Meta cumplida'
+    : `Faltan ${formatFocusMinutes(progress.remainingMin)}`
+
+  return (
+    <div className="goal-ring" role="img" aria-label={`${label}: ${amount}. ${status}.`}>
+      <div className="goal-ring__chart">
+        <svg className="goal-ring__svg" viewBox="0 0 100 100" aria-hidden="true">
+          <circle className="goal-ring__track" cx="50" cy="50" r={GOAL_RING_RADIUS} />
+          <circle
+            className="goal-ring__arc"
+            cx="50"
+            cy="50"
+            r={GOAL_RING_RADIUS}
+            strokeDasharray={`${progress.ratio * GOAL_RING_CIRCUMFERENCE} ${GOAL_RING_CIRCUMFERENCE}`}
+            strokeDashoffset={0}
+          />
+        </svg>
+        <span className="goal-ring__center">
+          <span className="goal-ring__value">{percent}%</span>
+        </span>
+      </div>
+      <span className="goal-ring__body">
+        <span className="goal-ring__label">{label}</span>
+        <span className="goal-ring__amount">{amount}</span>
+        <span className="goal-ring__status">{status}</span>
+        <span className="goal-ring__note">{note}</span>
+      </span>
+    </div>
+  )
 }
 
 function StatCard({ label, value, unit, detail }: StatCardProps) {

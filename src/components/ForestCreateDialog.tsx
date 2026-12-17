@@ -1,4 +1,13 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react'
 import {
   FOREST_DESCRIPTION_MAX_LENGTH,
   FOREST_GOAL_HOURS_MAX,
@@ -6,13 +15,14 @@ import {
   FOREST_SIZES,
   type ForestSize,
 } from '@/config/forest'
+import { useEdgeScrollbar } from '@/hooks/useEdgeScrollbar'
 import { describeForestCountdown, formatDateKey, shiftDateKey, todayKey } from '@/logic/forest'
 import { useStore } from '@/state/store'
 import type { Forest, NewForestInput } from '@/state/types'
 import { DatePicker } from './DatePicker'
 import { ForestPreviewCanvas } from './ForestPreviewCanvas'
-import { CloseIcon, PineIcon } from './icons'
 import { Select } from './Select'
+import { CloseIcon, MinusIcon, PineIcon, PlusIcon } from './icons'
 
 interface ForestCreateDialogProps {
   open: boolean
@@ -23,19 +33,143 @@ interface ForestCreateDialogProps {
   night?: boolean
 }
 
-const SIZE_OPTIONS = FOREST_SIZES.map((size) => ({
-  value: String(size),
-  label: `${size}×${size}`,
+const DEFAULT_GOAL_HOURS = 40
+const DEFAULT_WEEKLY_GOAL_HOURS = 5
+const SIZE_OPTIONS = FOREST_SIZES.map((option) => ({
+  value: String(option),
+  label: `${option}×${option}`,
 }))
 
-export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClose, onCreate, forest, night = false }: ForestCreateDialogProps) {
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+interface GoalFieldProps {
+  label: string
+  value: number
+  max: number
+  unit: string
+  onChange: (value: number) => void
+}
+
+/** Número compacto con −/+ y edición a mano, igual que los campos de sesión. */
+function NumberField({ label, value, max, unit, onChange }: GoalFieldProps) {
+  const [draft, setDraft] = useState(String(value))
+  const editing = useRef(false)
+  const maxDigits = String(max).length
+
+  useEffect(() => {
+    if (!editing.current) {
+      setDraft(String(value))
+    }
+  }, [value])
+
+  const commit = (raw: string) => {
+    const parsed = Number.parseInt(raw, 10)
+    const next = Number.isFinite(parsed) ? clamp(parsed, 1, max) : value
+    if (next !== value) {
+      onChange(next)
+    }
+    setDraft(String(next))
+  }
+
+  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const digits = event.target.value.replace(/\D/g, '').slice(0, maxDigits)
+    setDraft(digits)
+    if (digits !== '') {
+      onChange(clamp(Number(digits), 1, max))
+    }
+  }
+
+  return (
+    <span className="num-field">
+      <button
+        type="button"
+        className="num-field__btn"
+        onClick={() => onChange(clamp(value - 1, 1, max))}
+        disabled={value <= 1}
+        aria-label={`Reducir ${label}`}
+      >
+        <MinusIcon />
+      </button>
+
+      <span className="num-field__value">
+        <input
+          className="num-field__input"
+          value={draft}
+          inputMode="numeric"
+          pattern="[0-9]*"
+          aria-label={label}
+          style={{ width: `${Math.max(1, draft.length)}ch` }}
+          onFocus={() => {
+            editing.current = true
+          }}
+          onChange={handleChange}
+          onBlur={() => {
+            editing.current = false
+            commit(draft)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.currentTarget.blur()
+            }
+          }}
+        />
+        <span className="num-field__unit">{unit}</span>
+      </span>
+
+      <button
+        type="button"
+        className="num-field__btn"
+        onClick={() => onChange(clamp(value + 1, 1, max))}
+        disabled={value >= max}
+        aria-label={`Aumentar ${label}`}
+      >
+        <PlusIcon />
+      </button>
+    </span>
+  )
+}
+
+interface SwitchProps {
+  checked: boolean
+  label: string
+  onChange: (checked: boolean) => void
+}
+
+function Switch({ checked, label, onChange }: SwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className="session-switch-control"
+      onClick={() => onChange(!checked)}
+    >
+      <span className="session-switch-control__knob" aria-hidden="true" />
+    </button>
+  )
+}
+
+export const ForestCreateDialog = memo(function ForestCreateDialog({
+  open,
+  onClose,
+  onCreate,
+  forest,
+  night = false,
+}: ForestCreateDialogProps) {
   const nameRef = useRef<HTMLInputElement>(null)
+  const bodyScrollbar = useEdgeScrollbar<HTMLFormElement>()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [size, setSize] = useState<ForestSize>(8)
   const [hasEndDate, setHasEndDate] = useState(false)
   const [endDate, setEndDate] = useState<string | null>(null)
-  const [goalHours, setGoalHours] = useState('')
+  const [hasGoal, setHasGoal] = useState(false)
+  const [goalHours, setGoalHours] = useState(DEFAULT_GOAL_HOURS)
+  const [hasWeeklyGoal, setHasWeeklyGoal] = useState(false)
+  const [weeklyGoalHours, setWeeklyGoalHours] = useState(DEFAULT_WEEKLY_GOAL_HOURS)
   const [error, setError] = useState<string | null>(null)
 
   const allTrees = useStore((state) => state.trees)
@@ -52,7 +186,10 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
     setSize(target?.size ?? 8)
     setHasEndDate(target?.endsOn != null)
     setEndDate(target?.endsOn ?? null)
-    setGoalHours(target?.goalHours != null ? String(target.goalHours) : '')
+    setHasGoal(target?.goalHours != null)
+    setGoalHours(target?.goalHours ?? DEFAULT_GOAL_HOURS)
+    setHasWeeklyGoal(target?.weeklyGoalHours != null)
+    setWeeklyGoalHours(target?.weeklyGoalHours ?? DEFAULT_WEEKLY_GOAL_HOURS)
     setError(null)
   }, [])
 
@@ -100,9 +237,8 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
   const countdown = endDate ? describeForestCountdown(endDate) : null
   const capacity = size * size
   const treeCount = forestTrees?.length ?? 0
-  const parsedGoal = Number(goalHours)
-  const goal =
-    goalHours.trim() !== '' && Number.isFinite(parsedGoal) && parsedGoal > 0 ? parsedGoal : null
+  const goal = hasGoal ? goalHours : null
+  const weeklyGoal = hasWeeklyGoal ? weeklyGoalHours : null
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -125,6 +261,7 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
         size,
         endsOn: hasEndDate ? endDate : null,
         goalHours: goal,
+        weeklyGoalHours: weeklyGoal,
       },
       forest?.id,
     )
@@ -144,7 +281,7 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
       }}
     >
       <div
-        className="card card--roomy forest-dialog my-auto w-full max-w-5xl"
+        className="card card--roomy forest-dialog session-dialog my-auto w-full max-w-5xl"
         role="dialog"
         aria-modal="true"
         aria-labelledby="forest-dialog-title"
@@ -155,14 +292,10 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
               <PineIcon />
             </span>
             <div className="min-w-0">
-              <p className="eyebrow">{forest ? 'Editar bosque' : 'Nuevo bosque'}</p>
+              <p className="eyebrow">{forest ? forest.name : 'Tus objetivos'}</p>
               <h2 id="forest-dialog-title" className="type-title-lg">
-                Un objetivo, un lugar para crecer
+                {forest ? 'Editar bosque' : 'Nuevo bosque'}
               </h2>
-              <p className="type-caption type-muted forest-dialog__sub">
-                Nombrá el bosque y elegí cuánto espacio va a tener. La fecha y la meta son
-                opcionales.
-              </p>
             </div>
           </div>
           <button
@@ -175,11 +308,18 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
           </button>
         </div>
 
-        <form id="forest-form" className="forest-dialog__body" onSubmit={handleSubmit}>
+        <form
+          id="forest-form"
+          className={`forest-dialog__body edge-scrollbar${bodyScrollbar.nearEdge ? ' is-scrollbar-visible' : ''}`}
+          onSubmit={handleSubmit}
+          onPointerMove={bodyScrollbar.onPointerMove}
+          onPointerLeave={bodyScrollbar.onPointerLeave}
+        >
           <div className="forest-dialog__form">
+          <section className="session-section" aria-label="Datos del bosque">
             <div className="forest-field">
               <label className="settings-label" htmlFor="forest-name">
-                <span className="type-body">Nombre</span>
+                <span className="type-body">Nombre del bosque</span>
               </label>
               <input
                 ref={nameRef}
@@ -203,7 +343,9 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
                 <label className="settings-label" htmlFor="forest-description">
                   <span className="type-body">Descripción</span>
                 </label>
-                <span className="type-micro type-muted">Opcional</span>
+                <span className="type-micro type-muted">
+                  {description.length}/{FOREST_DESCRIPTION_MAX_LENGTH}
+                </span>
               </div>
               <textarea
                 id="forest-description"
@@ -211,44 +353,51 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
                 value={description}
                 onChange={(event) => setDescription(event.target.value)}
                 maxLength={FOREST_DESCRIPTION_MAX_LENGTH}
-                rows={3}
                 placeholder="Qué querés sostener en este bosque."
               />
-              <span className="forest-field__counter type-micro type-muted">
-                {description.length}/{FOREST_DESCRIPTION_MAX_LENGTH}
-              </span>
+            </div>
+          </section>
+
+          <section className="session-section" aria-label="Tamaño del bosque">
+            <div className="session-section__head">
+              <h3 className="type-title">Tamaño</h3>
+              <span className="type-micro type-muted">{capacity} espacios</span>
             </div>
 
-            <div className="forest-field">
-              <label className="settings-label" htmlFor="forest-size">
-                <span className="type-body">Tamaño</span>
-              </label>
-              <Select
-                className="select--block"
-                value={String(size)}
-                options={SIZE_OPTIONS}
-                onChange={(value) => setSize(Number(value) as ForestSize)}
-                ariaLabel="Tamaño del bosque"
-                disabled={isEditing}
-              />
-              <span className="forest-field__hint type-caption type-muted">
-                {capacity} espacios para árboles
-              </span>
-              {isEditing && (
-                <span className="forest-field__hint type-caption type-muted">
-                  El tamaño no se puede cambiar una vez creado.
-                </span>
-              )}
+            <Select
+              className="select--block"
+              value={String(size)}
+              options={SIZE_OPTIONS}
+              onChange={(value) => {
+                setSize(Number(value) as ForestSize)
+                if (error) {
+                  setError(null)
+                }
+              }}
+              ariaLabel="Tamaño del bosque"
+              disabled={isEditing}
+            />
+
+            <span className="forest-field__hint type-caption type-muted">
+              {isEditing
+                ? 'El tamaño no se puede cambiar una vez creado.'
+                : `${capacity} celdas para plantar árboles.`}
+            </span>
+          </section>
+
+          <section className="session-section" aria-label="Metas del bosque">
+            <div className="session-section__head">
+              <h3 className="type-title">Metas</h3>
+              <span className="type-micro type-muted">Opcionales</span>
             </div>
 
-            <div className="forest-field">
-              <label className="forest-check">
-                <input
-                  type="checkbox"
-                  className="settings-check"
+            <div className="session-settings">
+              <div className="session-setting">
+                <span className="session-setting__label">Fecha de finalización</span>
+                <Switch
                   checked={hasEndDate}
-                  onChange={(event) => {
-                    const checked = event.target.checked
+                  label="Fecha de finalización"
+                  onChange={(checked) => {
                     setHasEndDate(checked)
                     if (checked && !endDate) {
                       setEndDate(shiftDateKey(todayKey(), 30))
@@ -258,11 +407,10 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
                     }
                   }}
                 />
-                <span className="type-body">Poner una fecha de finalización</span>
-              </label>
+              </div>
 
               {hasEndDate && (
-                <div className="forest-date-row">
+                <div className="session-setting session-setting--sub forest-setting-row">
                   <DatePicker
                     value={endDate}
                     onChange={(value) => {
@@ -283,85 +431,143 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
                   )}
                 </div>
               )}
-            </div>
 
-            <div className="forest-field">
-              <div className="forest-field__label-row">
-                <label className="settings-label" htmlFor="forest-goal">
-                  <span className="type-body">Meta de horas</span>
-                </label>
-                <span className="type-micro type-muted">Opcional</span>
-              </div>
-              <div className="forest-goal">
-                <input
-                  id="forest-goal"
-                  className="field-input"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={FOREST_GOAL_HOURS_MAX}
-                  step={1}
-                  value={goalHours}
-                  onChange={(event) => setGoalHours(event.target.value)}
-                  placeholder="Por ejemplo, 40"
+              <div className="session-setting">
+                <span className="session-setting__label">Meta global</span>
+                <Switch
+                  checked={hasGoal}
+                  label="Meta global"
+                  onChange={(checked) => {
+                    setHasGoal(checked)
+                    if (error) {
+                      setError(null)
+                    }
+                  }}
                 />
-                <span className="type-caption type-muted">horas de enfoque</span>
               </div>
-              <span className="forest-field__hint type-caption type-muted">
-                Solo para medir el avance; no bloquea las sesiones.
-              </span>
+
+              {hasGoal && (
+                <div className="session-setting session-setting--sub">
+                  <span className="session-setting__label">Horas de enfoque</span>
+                  <NumberField
+                    label="Horas de la meta global"
+                    value={goalHours}
+                    max={FOREST_GOAL_HOURS_MAX}
+                    unit="h"
+                    onChange={setGoalHours}
+                  />
+                </div>
+              )}
+
+              <div className="session-setting">
+                <span className="session-setting__label">Meta semanal</span>
+                <Switch
+                  checked={hasWeeklyGoal}
+                  label="Meta semanal"
+                  onChange={(checked) => {
+                    setHasWeeklyGoal(checked)
+                    if (error) {
+                      setError(null)
+                    }
+                  }}
+                />
+              </div>
+
+              {hasWeeklyGoal && (
+                <>
+                  <div className="session-setting session-setting--sub">
+                    <span className="session-setting__label">Horas por semana</span>
+                    <NumberField
+                      label="Horas de la meta semanal"
+                      value={weeklyGoalHours}
+                      max={FOREST_GOAL_HOURS_MAX}
+                      unit="h"
+                      onChange={setWeeklyGoalHours}
+                    />
+                  </div>
+                  <div className="session-setting session-setting--sub">
+                    <span className="session-setting__hint">
+                      La semana empieza el lunes y el avance se reinicia cada lunes.
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
-            {error && (
-              <p className="forest-form__error type-caption" role="alert">
-                {error}
-              </p>
-            )}
+            <span className="forest-field__hint type-caption type-muted">
+              Las metas solo miden tu avance; no bloquean las sesiones.
+            </span>
+          </section>
+
+          {error && (
+            <p className="forest-form__error type-caption" role="alert">
+              {error}
+            </p>
+          )}
           </div>
 
-          <aside className="forest-preview" aria-label="Vista previa del bosque">
-            <div className="forest-preview__canvas-wrap">
-              <ForestPreviewCanvas
-                size={size}
-                trees={forestTrees ?? undefined}
-                example={!isEditing}
-                night={night}
-              />
+          <aside className="forest-preview-column" aria-label="Vista previa del bosque">
+            <div className="session-section__head">
+              <h3 className="type-title">Vista previa</h3>
+              <span className="type-micro type-muted">
+                {isEditing
+                  ? `${treeCount} ${treeCount === 1 ? 'árbol' : 'árboles'}`
+                  : 'Árboles de ejemplo'}
+              </span>
             </div>
-            <div className="forest-preview__body">
-              <div className="forest-preview__title-row">
-                <h3 className="type-title">{name.trim() || 'Tu bosque'}</h3>
-                <span className="forest-preview__size">
-                  {size}×{size}
-                </span>
+            <div className="forest-preview">
+              <div className="forest-preview__canvas-wrap">
+                <ForestPreviewCanvas
+                  size={size}
+                  trees={forestTrees ?? undefined}
+                  example={!isEditing}
+                  night={night}
+                />
               </div>
-              <p className="forest-preview__description type-caption type-muted">
-                {description.trim() || 'Sin descripción todavía.'}
-              </p>
-              <div className="forest-preview__meta">
-                <span className="type-micro type-muted">
-                  {isEditing
-                    ? `${treeCount} ${treeCount === 1 ? 'árbol' : 'árboles'}`
-                    : 'Árboles de ejemplo'}
-                </span>
-                <span className="forest-chip forest-chip--soft">{capacity} espacios</span>
-              </div>
-              <div className="forest-preview__divider" />
-              <div className="forest-preview__details">
-                <span className="type-caption type-muted">
-                  {hasEndDate && endDate
-                    ? `Hasta el ${formatDateKey(endDate)}`
-                    : 'Sin fecha de finalización'}
-                </span>
-                {hasEndDate && countdown && (
-                  <span
-                    className={countdown.past ? 'forest-chip forest-chip--past' : 'forest-chip'}
-                  >
-                    {countdown.label}
+              <div className="forest-preview__body">
+                <div className="forest-preview__title-row">
+                  <h4 className="type-title">{name.trim() || 'Tu bosque'}</h4>
+                  <span className="forest-preview__size">
+                    {size}×{size}
                   </span>
-                )}
-                {goal !== null && (
-                  <span className="forest-chip forest-chip--soft">Meta · {goal} h</span>
+                </div>
+                <p className="forest-preview__description type-caption type-muted">
+                  {description.trim() || 'Sin descripción todavía.'}
+                </p>
+                <div className="forest-preview__meta">
+                  <span className="type-micro type-muted">
+                    Cada árbol crece con tu enfoque
+                  </span>
+                  <span className="forest-chip forest-chip--soft">{capacity} espacios</span>
+                </div>
+                {(hasEndDate || goal !== null || weeklyGoal !== null) && (
+                  <>
+                    <div className="forest-preview__divider" />
+                    <div className="forest-preview__details">
+                      {hasEndDate && endDate && (
+                        <span className="forest-preview__detail type-caption type-muted">
+                          Hasta el {formatDateKey(endDate)}
+                        </span>
+                      )}
+                      {hasEndDate && countdown && (
+                        <span
+                          className={
+                            countdown.past ? 'forest-chip forest-chip--past' : 'forest-chip'
+                          }
+                        >
+                          {countdown.label}
+                        </span>
+                      )}
+                      {goal !== null && (
+                        <span className="forest-chip forest-chip--soft">Meta · {goal} h</span>
+                      )}
+                      {weeklyGoal !== null && (
+                        <span className="forest-chip forest-chip--soft">
+                          Semanal · {weeklyGoal} h
+                        </span>
+                      )}
+                    </div>
+                  </>
                 )}
               </div>
             </div>
@@ -378,7 +584,7 @@ export const ForestCreateDialog = memo(function ForestCreateDialog({ open, onClo
             className="btn btn-primary"
             disabled={!name.trim()}
           >
-            Crear bosque
+            {isEditing ? 'Guardar cambios' : 'Crear bosque'}
           </button>
         </div>
       </div>

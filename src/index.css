@@ -1748,12 +1748,6 @@
     color: var(--palette-primary);
   }
 
-  .forest-dialog__sub {
-    max-width: 46ch;
-    margin-top: 0.2rem;
-    line-height: 1.45;
-  }
-
   .forest-dialog__close {
     flex: 0 0 auto;
   }
@@ -1771,7 +1765,15 @@
   .forest-dialog__form {
     display: flex;
     flex-direction: column;
-    gap: 0.8rem;
+    gap: 1.15rem;
+    min-width: 0;
+  }
+
+  .forest-preview-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    align-self: start;
     min-width: 0;
   }
 
@@ -1836,40 +1838,24 @@
     line-height: 1.4;
   }
 
-  .forest-check {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    cursor: pointer;
-  }
-
-  .forest-date-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem 0.5rem;
-    margin-top: 0.35rem;
-  }
-
-  .forest-goal {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-  }
-
-  .forest-goal .field-input {
-    max-width: 7rem;
-  }
-
   .forest-form__error {
     margin: 0;
     color: var(--palette-danger);
   }
 
+  /* Fila de ajuste que aloja el selector de fecha y su chip de cuenta regresiva. */
+  .forest-setting-row {
+    flex-wrap: wrap;
+    gap: 0.45rem 0.5rem;
+    padding-top: 0.35rem;
+    padding-bottom: 0.55rem;
+  }
+
   .forest-preview {
     display: flex;
     flex-direction: column;
-    align-self: start;
+    width: 100%;
+    min-width: 0;
     overflow: hidden;
     border: var(--border-hairline) solid var(--card-border-color);
     border-radius: var(--radius-card);
@@ -1904,8 +1890,9 @@
     gap: 0.5rem;
   }
 
-  .forest-preview__title-row h3 {
+  .forest-preview__title-row h4 {
     min-width: 0;
+    margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2604,8 +2591,16 @@
     height: 0.625rem;
   }
 
-  .session-rhythm__option:not([aria-checked='true']):hover {
+  .session-rhythm__option:not([aria-checked='true']):not(:disabled):hover {
     background: color-mix(in srgb, var(--palette-primary) 7%, transparent);
+  }
+
+  .session-rhythm__option:disabled {
+    cursor: default;
+  }
+
+  .session-rhythm__option:disabled:not([aria-checked='true']) {
+    opacity: 0.55;
   }
 
   .session-rhythm__option[aria-checked='true'] {
@@ -4228,6 +4223,96 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* Progreso de las metas del bosque: una rueda por meta activa, sin celda propia. */
+  .goal-progress {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: 1rem 1.5rem;
+    margin-top: 0.9rem;
+  }
+
+  .goal-ring {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    min-width: 0;
+  }
+
+  .goal-ring__chart {
+    position: relative;
+    flex: 0 0 auto;
+    width: 4.25rem;
+    height: 4.25rem;
+  }
+
+  .goal-ring__svg {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+  }
+
+  .goal-ring__track {
+    fill: none;
+    stroke: var(--chart-bar-track);
+    stroke-width: 9;
+  }
+
+  .goal-ring__arc {
+    fill: none;
+    stroke: var(--chart-series-1);
+    stroke-width: 9;
+    stroke-linecap: butt;
+    transition: stroke-dasharray var(--motion-wheel) var(--ease-soft);
+  }
+
+  .goal-ring__center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+  }
+
+  .goal-ring__value {
+    color: var(--palette-primary);
+    font-size: 1rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .goal-ring__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+  }
+
+  .goal-ring__label {
+    color: var(--color-ink);
+    font-size: var(--type-caption-size);
+    font-weight: 700;
+  }
+
+  .goal-ring__amount {
+    color: var(--color-muted);
+    font-size: var(--type-caption-size);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .goal-ring__status {
+    color: var(--palette-primary);
+    font-size: var(--type-caption-size);
+    font-weight: 700;
+  }
+
+  .goal-ring__note {
+    color: var(--color-muted);
+    font-size: var(--type-micro-size);
+    line-height: 1.35;
+  }
+
   /* Ranking de bosques. */
   .stats-ranking {
     display: flex;
@@ -4293,7 +4378,7 @@
       order: 2;
     }
 
-    .forest-preview {
+    .forest-preview-column {
       order: 1;
     }
   }
@@ -4301,10 +4386,6 @@
   @media (max-width: 767px) {
     .forest-dialog {
       max-height: calc(100dvh - 2rem);
-    }
-
-    .forest-dialog__body {
-      grid-template-columns: 1fr;
     }
 
     .session-dialog {

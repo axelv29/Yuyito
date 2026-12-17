@@ -32,8 +32,10 @@ export interface Forest {
   createdAt: number
   /** Fecha local YYYY-MM-DD; null si el bosque no tiene plazo. */
   endsOn: string | null
-  /** Objetivo opcional en horas de enfoque. */
+  /** Objetivo global opcional en horas de enfoque. */
   goalHours: number | null
+  /** Objetivo semanal opcional en horas de enfoque; se reinicia cada lunes. */
+  weeklyGoalHours: number | null
   /** Se completará en una próxima versión; null mientras esté activo. */
   archivedAt: number | null
 }
@@ -44,6 +46,7 @@ export interface NewForestInput {
   size: ForestSize
   endsOn: string | null
   goalHours: number | null
+  weeklyGoalHours: number | null
 }
 
 /** Un árbol reservado dentro de una sesión. La celda se elige al planificar. */
@@ -364,6 +367,22 @@ export interface PersistedV8 {
 /** v9: como v8 más las sesiones de ciclos indefinidos. */
 export interface PersistedV9 {
   version: 9
+  forests: Forest[]
+  activeForestId: string | null
+  trees: Tree[]
+  sessions: FocusRecord[]
+  plans: SessionPlan[]
+  active: ActiveSession | null
+  activePlanId: string | null
+  settings: PomodoroSettings
+  display: DisplaySettings
+  /** Día local (YYYY-MM-DD) en que se mostró la card de racha; null si nunca. */
+  streakIntroShownOn: string | null
+}
+
+/** v10: como v9 más la meta semanal de cada bosque. */
+export interface PersistedV10 {
+  version: 10
   forests: Forest[]
   activeForestId: string | null
   trees: Tree[]

@@ -11,7 +11,7 @@ import type {
   ActiveSession,
   FocusRecord,
   Forest,
-  PersistedV9,
+  PersistedV10,
   SessionPlan,
   Tree,
 } from '@/state/types'
@@ -25,6 +25,7 @@ const FOREST: Forest = {
   createdAt: 0,
   endsOn: null,
   goalHours: null,
+  weeklyGoalHours: null,
   archivedAt: null,
 }
 
@@ -86,8 +87,8 @@ const PLAN: SessionPlan = {
   finishedAt: null,
 }
 
-const STATE: PersistedV9 = {
-  version: 9,
+const STATE: PersistedV10 = {
+  version: 10,
   forests: [FOREST],
   activeForestId: FOREST.id,
   trees: [TREE],
@@ -228,7 +229,32 @@ describe('migrate', () => {
   })
 
   it('acepta un estado de la versión actual', () => {
-    expect(migrate(STATE, 9)).toEqual(STATE)
+    expect(migrate(STATE, 10)).toEqual(STATE)
+  })
+
+  it('un guardado v9 sin meta semanal recibe null', () => {
+    const { weeklyGoalHours: _ignored, ...oldForest } = FOREST
+    const v9 = {
+      ...STATE,
+      version: 9,
+      forests: [{ ...oldForest, goalHours: 40 }],
+    }
+    const result = migrate(v9, 9)
+
+    expect(result.version).toBe(10)
+    expect(result.forests[0]).toMatchObject({ goalHours: 40, weeklyGoalHours: null })
+  })
+
+  it('normaliza metas fuera de rango al migrar', () => {
+    const result = migrate(
+      {
+        ...STATE,
+        forests: [{ ...FOREST, goalHours: 0, weeklyGoalHours: 12_000.4 }],
+      },
+      9,
+    )
+
+    expect(result.forests[0]).toMatchObject({ goalHours: null, weeklyGoalHours: 9999 })
   })
 
   it('un guardado v7 sin flags de cards ocultas migra y recibe false', () => {
@@ -239,7 +265,7 @@ describe('migrate', () => {
     }
     const result = migrate(v7, 7)
 
-    expect(result.version).toBe(9)
+    expect(result.version).toBe(10)
     expect(result.display).toEqual({
       showForestName: true,
       showCountdown: false,
@@ -259,7 +285,7 @@ describe('migrate', () => {
     }
     const result = migrate(v5, 5)
 
-    expect(result.version).toBe(9)
+    expect(result.version).toBe(10)
     expect(result.plans[0].tasks).toEqual([
       { id: 'task-1', text: 'Leer', status: 'neutral' },
       { id: 'task-2', text: 'Resumir', status: 'neutral' },
@@ -297,7 +323,7 @@ describe('migrate', () => {
       8,
     )
 
-    expect(result.version).toBe(9)
+    expect(result.version).toBe(10)
     expect(result.plans[0].openEnded).toBe(false)
   })
 
@@ -314,7 +340,7 @@ describe('migrate', () => {
     }
     const result = migrate(v3, 3)
 
-    expect(result.version).toBe(9)
+    expect(result.version).toBe(10)
     expect(result.plans).toEqual([])
     expect(result.activePlanId).toBeNull()
     expect(result.sessions).toEqual([{ ...SESSION, forestId: DEFAULT_FOREST_ID }])
@@ -402,7 +428,7 @@ describe('createSafeStorage', () => {
 
   it('respalda y reinicia un estado con forma inválida', () => {
     const { storage } = makeStorage()
-    const raw = envelope({ ...STATE, trees: 'x' }, 9)
+    const raw = envelope({ ...STATE, trees: 'x' }, 10)
     storage.setItem('yuyito', raw)
     const issues: StorageIssue[] = []
     const safe = createSafeStorage(
@@ -432,7 +458,7 @@ describe('createSafeStorage', () => {
 
   it('no toca una versión más nueva y bloquea las escrituras', () => {
     const { storage } = makeStorage()
-    const raw = envelope({ ...STATE, version: 10 }, 10)
+    const raw = envelope({ ...STATE, version: 11 }, 11)
     storage.setItem('yuyito', raw)
     const issues: StorageIssue[] = []
     const safe = createSafeStorage(
@@ -442,7 +468,7 @@ describe('createSafeStorage', () => {
 
     expect(safe.getItem('yuyito')).toBeNull()
     expect(storage.getItem('yuyito')).toBe(raw)
-    expect(issues).toEqual([{ kind: 'future-version', version: 10 }])
+    expect(issues).toEqual([{ kind: 'future-version', version: 11 }])
 
     safe.setItem('yuyito', 'nuevo')
     safe.removeItem('yuyito')
@@ -488,7 +514,7 @@ describe('createSafeStorage', () => {
       ...PLAN,
       tasks: [{ id: 'task-1', text: 'Leer', status: 'done' }],
     }
-    const raw = envelope({ ...STATE, plans: [plan] }, 9)
+    const raw = envelope({ ...STATE, plans: [plan] }, 10)
     storage.setItem('yuyito', raw)
     const issues: StorageIssue[] = []
     const safe = createSafeStorage(
@@ -504,7 +530,7 @@ describe('createSafeStorage', () => {
   it('rescata los datos válidos de un guardado con un elemento dañado', () => {
     const { storage } = makeStorage()
     const brokenTree = { ...TREE, id: 'tree-2', cell: { col: 99, row: 99 } }
-    const raw = envelope({ ...STATE, trees: [TREE, brokenTree] }, 9)
+    const raw = envelope({ ...STATE, trees: [TREE, brokenTree] }, 10)
     storage.setItem('yuyito', raw)
     const issues: StorageIssue[] = []
     const safe = createSafeStorage(
@@ -515,8 +541,8 @@ describe('createSafeStorage', () => {
     const healed = safe.getItem('yuyito')
 
     expect(healed).not.toBeNull()
-    const saved = JSON.parse(healed as string) as { state: PersistedV9; version: number }
-    expect(saved.version).toBe(9)
+    const saved = JSON.parse(healed as string) as { state: PersistedV10; version: number }
+    expect(saved.version).toBe(10)
     expect(saved.state.trees.map((tree) => tree.id)).toEqual([TREE.id])
     expect(saved.state.plans).toHaveLength(1)
     expect(saved.state.sessions).toHaveLength(1)
@@ -527,7 +553,7 @@ describe('createSafeStorage', () => {
 
   it('deja el guardado rescatado sano para la próxima lectura', () => {
     const { storage } = makeStorage()
-    const raw = envelope({ ...STATE, active: { kind: 'focus' } }, 9)
+    const raw = envelope({ ...STATE, active: { kind: 'focus' } }, 10)
     storage.setItem('yuyito', raw)
     const first = createSafeStorage(
       () => storage,

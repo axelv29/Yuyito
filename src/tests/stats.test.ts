@@ -10,6 +10,7 @@ import {
   formatFocusHours,
   formatFocusMinutes,
   forestFocus,
+  goalProgress,
   heatmapWeeks,
   monthDays,
   statusCounts,
@@ -17,6 +18,7 @@ import {
   studyStreak,
   summarizeStats,
   weekDays,
+  weekFocusMinutes,
 } from '@/logic/stats'
 import type { DayFocus } from '@/logic/stats'
 import type { FocusRecord, Forest, Tree } from '@/state/types'
@@ -75,6 +77,7 @@ function forest(id: string, name: string): Forest {
     createdAt: TODAY,
     endsOn: null,
     goalHours: null,
+    weeklyGoalHours: null,
     archivedAt: null,
   }
 }
@@ -295,5 +298,54 @@ describe('formatFocusHours', () => {
     expect(formatFocusHours(60)).toBe('1 h')
     expect(formatFocusHours(11650)).toBe('194 h')
     expect(formatFocusHours(90)).toBe('2 h')
+  })
+})
+
+describe('weekFocusMinutes', () => {
+  it('suma solo los días de la semana local del día dado', () => {
+    const days = focusDays([
+      [TODAY_DAY - 8, 30],
+      [TODAY_DAY - 1, 50],
+      [TODAY_DAY, 25],
+      [TODAY_DAY + 1, 15],
+    ])
+
+    expect(weekFocusMinutes(days, TODAY_DAY)).toBe(90)
+  })
+
+  it('devuelve cero si no hay enfoque en la semana', () => {
+    expect(weekFocusMinutes(new Map(), TODAY_DAY)).toBe(0)
+  })
+})
+
+describe('goalProgress', () => {
+  it('calcula lo hecho, lo que falta y la proporción', () => {
+    expect(goalProgress(50, 2)).toEqual({
+      doneMin: 50,
+      goalMin: 120,
+      remainingMin: 70,
+      ratio: 50 / 120,
+      reached: false,
+    })
+  })
+
+  it('topea la proporción al llegar a la meta', () => {
+    expect(goalProgress(150, 2)).toEqual({
+      doneMin: 150,
+      goalMin: 120,
+      remainingMin: 0,
+      ratio: 1,
+      reached: true,
+    })
+  })
+
+  it('trata metas inválidas como un minuto para no dividir por cero', () => {
+    expect(goalProgress(-10, 0)).toEqual({
+      doneMin: 0,
+      goalMin: 1,
+      remainingMin: 1,
+      ratio: 0,
+      reached: false,
+    })
   })
 })
