@@ -3,6 +3,7 @@ import { playTone } from '@/logic/alarm'
 import { getNotificationPermission, requestNotificationPermission } from '@/logic/notifications'
 import { useEdgeScrollbar } from '@/hooks/useEdgeScrollbar'
 import type { AlarmTone, DisplaySettings, PomodoroSettings, ThemeMode } from '@/state/types'
+import { AccountSection } from './AccountSection'
 import { BackIcon, VolumeIcon } from './icons'
 import { Select } from './Select'
 
@@ -85,6 +86,8 @@ export function SettingsPanel({
         </button>
         <h2 className="type-title">Ajustes generales</h2>
       </div>
+
+      <AccountSection />
 
       <section className="flex flex-col gap-2">
         <p className="eyebrow">Alarma</p>

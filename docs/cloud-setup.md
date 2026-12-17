@@ -1,0 +1,190 @@
+# Configurar la cuenta en la nube (v0.2.0)
+
+Pasos manuales, una sola vez, para que funcione **Entrar con Google** (F1 del
+[`roadmap-v0.2.md`](./roadmap-v0.2.md)) y quede lista la base de datos de §6.
+La app sin estas variables sigue funcionando en modo local igual que antes.
+
+Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
+
+## 1. Proyecto en Supabase y base de datos
+
+1. Entrar a <https://supabase.com/dashboard> → **New project**.
+   Nombre `yuyito`, una contraseña de base de datos cualquiera (la app no la
+   usa) y una región cercana. Esperar a que termine de crearse y abrir el
+   proyecto (entrar a `yuyito` en la lista).
+2. **Dónde está el Project URL.** En el dashboard de Supabase ya no existe
+   "Settings → API". Ahora hay tres caminos, todos muestran lo mismo:
+   - **Botón «Connect»** de la barra superior del proyecto (o ir directo a
+     `https://supabase.com/dashboard/project/_?showConnect=true`): arriba
+     muestra **Project URL** y **Publishable key**; si elegís la pestaña de tu
+     framework (Vite/React/Next.js), también te da el `.env` armado.
+   - **Integrations → Data API** (`/dashboard/project/_/integrations/data_api/overview`):
+     ahí está el **Project URL**.
+   - **Project Settings → General**: el **Project ID** es el *project ref*,
+     o sea la parte `<project-ref>` de `https://<project-ref>.supabase.co`.
+
+   Copiá el **Project URL** completo, por ejemplo
+   `https://abcdefghijkl.supabase.co`.
+3. **Dónde está la clave pública.** Ir a **Project Settings → API Keys**
+   (`/dashboard/project/_/settings/api-keys`). Hay dos pestañas:
+   - **Publishable key**: una clave que empieza con `sb_publishable_...`.
+     Es la recomendada hoy. Copiala.
+   - **Legacy anon, service_role** (pestaña Legacy): si tu proyecto es más
+     viejo, ahí está la **anon public** key que empieza con `eyJ...`. Sirve
+     igual para la app.
+
+   Cualquiera de las dos (publishable **o** anon legacy) va en
+   `VITE_SUPABASE_ANON_KEY`. **No** copies la `service_role` ni la
+   `sb_secret_...`.
+4. Abrir **SQL Editor → New query**, pegar todo el contenido de
+   [`supabase/migrations/0001_cloud_foundation.sql`](../supabase/migrations/0001_cloud_foundation.sql)
+   y apretar **Run**.
+   Debe decir "Success. No rows returned".
+   Eso crea `user_state`, `user_state_backup`, `devices`, las políticas RLS y las
+   funciones `ensure_user_state`, `register_device` y `save_user_state`.
+   El archivo es idempotente: si hay que corregir algo, se puede volver a correr.
+5. Comprobar en **Table Editor** que aparecen las tres tablas.
+
+### Qué es cada cosa y para qué sirve
+
+| Dato / clave | Dónde se consigue | Para qué sirve | ¿Va en la app? |
+| --- | --- | --- | --- |
+| **Project URL** (`https://<project-ref>.supabase.co`) | Connect, Integrations → Data API o Project Settings → General (Project ID) | Es la dirección de tu proyecto. El cliente la usa para hablar con Supabase Auth (login con Google) y con la API de la base (leer/escribir tu estado y llamar a las RPC). | Sí: `VITE_SUPABASE_URL` (pública, no es secreta) |
+| **Publishable key** (`sb_publishable_...`) | Project Settings → API Keys → Publishable key | Clave pública de bajo privilegio que identifica al proyecto desde el navegador. Sin sesión actúa como rol `anon`; con sesión iniciada, como `authenticated`. Siempre pasa por RLS, así que solo permite ver/tocar las filas propias. Es segura de exponer en el build. | Sí: `VITE_SUPABASE_ANON_KEY` |
+| **Legacy anon public key** (`eyJ...`) | Project Settings → API Keys → pestaña Legacy | Es la versión anterior de la clave pública; hace exactamente lo mismo que la publishable. Cualquiera de las dos sirve. | Sí: `VITE_SUPABASE_ANON_KEY` (alternativa a la publishable) |
+| **Secret key** (`sb_secret_...`) o **service_role** legacy | Project Settings → API Keys → Secret keys / Legacy | Clave de privilegio alto: salta RLS y puede leer/escribir todo. Solo para backend (Edge Functions, servidores). | **No.** Nunca en el cliente, en `.env.local`, en Vercel como `VITE_*` ni en el repo |
+| **Project ID / project ref** (`abcdefghijkl`) | Project Settings → General, o la parte del medio del Project URL | Identifica el proyecto. Se usa para armar el callback de Google: `https://<project-ref>.supabase.co/auth/v1/callback`. | Solo para configurar Google Cloud y Supabase |
+| **Client ID y Client secret de Google** | Google Cloud → Google Auth Platform → Clients | Le dicen a Google que la app "Yuyito" (vía Supabase) puede pedir el login de tu cuenta. El Client secret es privado y se guarda **solo** en Supabase (Authentication → Providers → Google). | **No.** No van en `.env.local` ni en el repo |
+| **Database password** | La que definiste al crear el proyecto | Solo para conectarte directo a Postgres por consola. La app no la usa. | **No** |
+
+## 2. Login con Google en Google Cloud
+
+1. Entrar a <https://console.cloud.google.com/> y crear (o elegir) un proyecto,
+   por ejemplo `yuyito`.
+2. **Google Auth Platform → Branding** (o *APIs y servicios → Pantalla de
+   consentimiento de OAuth*):
+   - Tipo de usuario: **Externo**.
+   - Nombre de la app: `Yuyito`; correo de asistencia: tu Gmail.
+   - Guardar.
+3. **Google Auth Platform → Audience** (o *Usuarios de prueba*): con la app en
+   modo **Testing**, agregar tu propio correo a **Test users**. Alcanza para
+   entrar vos mientras la app no se publique.
+4. **Google Auth Platform → Clients → Create client** (o *Credenciales → ID de
+   cliente de OAuth → Aplicación web*):
+   - Nombre: `Yuyito web`.
+   - **Authorized JavaScript origins**:
+     - `http://localhost:5173`
+     - `https://yuyito-uy.vercel.app`
+   - **Authorized redirect URIs** (uno solo, el de Supabase):
+     - `https://<project-ref>.supabase.co/auth/v1/callback`
+   - Crear y copiar el **Client ID** y el **Client secret**.
+
+## 3. Conectar Google con Supabase Auth
+
+1. Supabase Dashboard → **Authentication → Providers → Google**:
+   activarlo, pegar **Client ID** y **Client secret**, guardar.
+2. **Authentication → URL Configuration**:
+   - **Site URL**: `https://yuyito-uy.vercel.app`
+   - **Redirect URLs**: agregar
+     - `https://yuyito-uy.vercel.app`
+     - `https://yuyito-uy.vercel.app/**`
+     - `http://localhost:5173`
+     - `http://localhost:5173/**`
+   - Guardar.
+
+   **Importante para probar en local:** `http://localhost:5173` (exacto, sin
+   barra final) tiene que estar en **Redirect URLs**. Si falta, Supabase ignora
+   el `redirectTo` que manda la app y redirige a la **Site URL** (producción).
+   El servidor de desarrollo tiene que correr en el puerto 5173; si Vite usa
+   otro puerto, agregá también esa URL.
+
+## 4. Probar en local
+
+> **No hace falta instalar nada más.** `@supabase/supabase-js` ya está en
+> `package.json`. El botón **Connect** de Supabase propone un `npm install`
+> (a veces con `@supabase/ssr`): ese paquete es para apps con servidor
+> (Next.js), Yuyito es un Vite estático y **no** lo usa. Del panel Connect solo
+> se copian los valores, sin ejecutar el comando que muestra.
+
+1. En la carpeta `focus-forest/` (donde está `package.json`), crear
+   `.env.local` a partir de `.env.example`. El archivo no existe hasta que se
+   crea; `.gitignore` ya ignora `*.local` y `.env.*`, así que no se sube al
+   repo. Desde PowerShell:
+
+   ```powershell
+   cd "C:\Users\axelv\Desktop\Focus Forest\focus-forest"
+   Copy-Item .env.example .env.local
+   notepad .env.local
+   ```
+
+   También se puede crear a mano con el editor: archivo nuevo llamado
+   exactamente `.env.local` en `focus-forest/` (al lado de `package.json`).
+
+2. Reemplazar las dos líneas por los valores reales y guardar:
+
+   ```env
+   VITE_SUPABASE_URL=https://<project-ref>.supabase.co
+   VITE_SUPABASE_ANON_KEY=sb_publishable_...
+   ```
+
+   Usá el Project URL exacto (con `https://` y sin barra final) y la
+   publishable key o la anon legacy (`eyJ...`); nunca la secret/service_role.
+   Sin comillas ni espacios alrededor del `=`.
+3. Reiniciar `npm run dev` (Vite lee las variables al arrancar; si ya estaba
+   corriendo, cortalo con Ctrl+C y volvé a levantarlo).
+4. Abrir la app → tuerca de **Ajustes generales** → sección **Cuenta**.
+   Ahí aparece **Entrar con Google**.
+5. Entrar con la cuenta de prueba que se agregó en Google Cloud.
+   Debe volver a la app, mostrar nombre, avatar y correo, y ofrecer **Cerrar
+   sesión**.
+6. Comprobar en Supabase:
+   - **Authentication → Users**: aparece el usuario.
+   - **Table Editor → user_state**: hay una fila con su `user_id`,
+     `schema_version = 0` y `revision = 1` (fila reservada, todavía sin datos).
+   La URL `?code=...` con la que vuelve Google es el código de un solo uso del
+   flujo PKCE; la app lo canjea sola por la sesión y lo borra de la barra de
+   direcciones al quedar la sesión iniciada.
+7. Recargar la app: la sesión sigue iniciada.
+8. **Cerrar sesión**: vuelve el botón **Entrar con Google** y el progreso local
+   del navegador queda intacto.
+
+## 5. Producción (Vercel)
+
+1. Vercel → proyecto de Yuyito → **Settings → Environment Variables** →
+   **Add New** (o **Create New**). Cargar dos variables, una por una:
+
+   | Campo | Variable 1 | Variable 2 |
+   | --- | --- | --- |
+   | **Key** | `VITE_SUPABASE_URL` | `VITE_SUPABASE_ANON_KEY` |
+   | **Value** | `https://<project-ref>.supabase.co` (igual que en `.env.local`, sin barra final ni comillas) | `sb_publishable_...` o la anon legacy `eyJ...` (igual que en `.env.local`) |
+   | **Environments** | Production y Preview (Development es opcional, para `vercel dev`) | Production y Preview (Development es opcional) |
+   | **Tipo** | **Plain** (o el valor por defecto; no hace falta Sensitive) | **Plain** (no hace falta Sensitive) |
+
+   Las dos son públicas y terminan incrustadas en el JS del build; por eso van
+   como **Config** (o Plain/Encrypted), no como Secret/Sensitive. Si Vercel
+   avisa "Remove the public framework prefix… / change the variable to Config",
+   es porque se eligió Secret/Sensitive: cambiar el tipo a **Config** y **no**
+   sacar el prefijo `VITE_` (Vite solo expone al navegador las variables con
+   ese prefijo). Nunca cargar `sb_secret_...` ni `service_role`.
+
+2. Guardar cada una. Si ya existía un deploy anterior, hacer un **Redeploy**
+   desde **Deployments → ⋯ → Redeploy** (Vite incrusta las variables en el
+   build; las que se agregan después no entran solas). Si se cargan antes del
+   primer push con el código nuevo, el deploy de ese push ya las incluye.
+3. Probar el ingreso en `https://yuyito-uy.vercel.app` en una ventana de
+   incógnito.
+
+## Si algo falla
+
+| Síntoma | Causa probable |
+| --- | --- |
+| Al entrar vuelve a `https://yuyito-uy.vercel.app` en vez de a `http://localhost:5173` | Falta `http://localhost:5173` (exacto) en **Authentication → URL Configuration → Redirect URLs**; sin eso Supabase ignora el `redirectTo` y usa la Site URL. Verificar también que Vite corra en el puerto 5173 |
+| La pantalla de Google muestra una URL larga en vez de "Yuyito" | En Google Cloud → **Google Auth Platform → Branding**, poner **App name** = `Yuyito` y guardar; Google puede tardar un rato en reflejar el cambio de marca |
+| Google muestra `Error 400: redirect_uri_mismatch` | El **Authorized redirect URI** de Google Cloud no coincide exactamente con el callback de Supabase. En Supabase → Authentication → Providers → Google copiá el campo **Callback URL (for OAuth)** (con el botón de copiar) y pegalo en Google Cloud → Google Auth Platform → Clients → tu cliente OAuth → **Authorized redirect URIs**. Debe ser `https://<project-ref>.supabase.co/auth/v1/callback`, sin barra final y con el mismo project ref que `VITE_SUPABASE_URL`. Guardar y esperar unos minutos. Las URLs `http://localhost:5173` y `https://yuyito-uy.vercel.app` van en **Authorized JavaScript origins**, no en redirect URIs |
+| "La dirección de la app no está habilitada en Supabase" | Falta el origen en **Authentication → Redirect URLs** o el Site URL no coincide |
+| "Falta aplicar la migración SQL en Supabase" | El SQL no se corrió en este proyecto, o falló: correrlo de nuevo en SQL Editor |
+| "Cancelaste el ingreso con Google" | Se cerró la ventana de Google o se apretó Cancelar; con la app en Testing, revisar que tu correo esté en Test users |
+| Ajustes dice "La cuenta en la nube no está configurada en este entorno" | Faltan las variables en `.env.local` o no se reinició el servidor / no se redeployó |
+| "No pudimos conectarnos" | Sin internet o el proyecto de Supabase está pausado (el plan gratuito lo pausa tras una semana sin uso; se reactiva desde el dashboard) |
+
+Los logs de Auth están en Supabase → **Authentication → Logs**.

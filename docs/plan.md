@@ -68,7 +68,7 @@ Las opciones, comparadas:
 | oxlint + Prettier | Revisan el código y lo mantienen con un formato uniforme. | Fase 1 |
 | @fontsource | Sirve Nunito y Quicksand desde el propio sitio, sin CDN. | Fase 1 |
 | Vercel | Publica la web gratis y la actualiza con cada cambio subido. | Fase 1 |
-| Supabase | Cuentas, base de datos y tiempo real para bosques compartidos. | v0.3 |
+| Supabase | Cuentas y datos en la nube; bosques compartidos y comparación después. | v0.2 (`roadmap-v0.2.md`) |
 | Plugin PWA de Vite | Permite instalar la web en el celular y usarla con mala conexión. | v0.3 |
 
 ## 5. Cómo mantenerla liviana y fluida

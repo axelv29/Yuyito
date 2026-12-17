@@ -1,5 +1,7 @@
 # Ficha v2 — Yuyito
 
+> **Nota de archivo (2026-12-16):** esta ficha se conserva como registro de lo que se planeó para la v2. Lo que se implementó vive hoy en [`context.md`](./context.md) y [`plan.md`](./plan.md); lo que nunca se concretó quedó al final, en §10, como ideas posibles y sin compromiso. El alcance vigente es [`roadmap-v0.2.md`](./roadmap-v0.2.md).
+
 Documento de alcance y aceptación de la segunda versión. Si algo no está acá, no entra en la v2 sin hablarlo antes.
 
 ## 1. Objetivo
@@ -174,3 +176,15 @@ Pendiente de decidir antes del cierre: la escalera definitiva de especies (la pr
 Hecho: entidad `Forest` y `PersistedV3` con migración; creación de bosque con nombre, descripción, tamaño 4×4–8×8, fecha opcional con calendario propio y contador, meta de horas y vista previa pixel art; bienvenida con pradera 8×8 y CTA; cabecera con nombre y contador; estadísticas y sesión filtradas por bosque activo. Estadísticas renovada: alcance *Este bosque / Todos*, indicadores de hoy, total, racha y promedio, mapa de calor de 53 semanas, barras por semana/mes con flechas, anillos de completados/abandonados y reparto por bosque, y bosque favorito con ranking.
 
 Pendiente de esta serie: toggles de nombre/contador en Ajustes. La vista por período de Estadísticas ya está.
+
+## 10. Ideas de esta ficha que no se concretaron
+
+Se dejan anotadas como posibles cambios a futuro, sin compromiso y fuera del alcance de la v0.2.0:
+
+- **Cuentas, Supabase y sincronización:** pasaron a la v0.2.0, con su propio documento en [`roadmap-v0.2.md`](./roadmap-v0.2.md).
+- **Tienda, monedas y economía.**
+- **Meta diaria fija o configurable:** hoy existen metas por bosque (global y semanal), no una meta diaria.
+- **Calendario de planificación:** existe la fecha de fin del bosque con su contador, no un calendario de sesiones.
+- **Álbum de especies y rarezas.**
+- **PWA instalable** (sigue anotada para una versión posterior en [`plan.md`](./plan.md)).
+- **Bosques editados entre varias personas:** la v0.2.1 arranca por compartir en solo lectura.

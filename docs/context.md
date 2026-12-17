@@ -33,9 +33,11 @@ Antes de cada commit: `lint`, `test` y `build` en verde.
 
 ```
 docs/          plan de producto, guía de estilo y sistema de tema
+supabase/      migraciones SQL de la nube (v0.2)
 src/
   config/      datos del juego: grilla, duraciones, umbrales, zoom y límites de sesión
   state/       tipos, store, persistencia y selectores
+    cloud/     cliente de Supabase y sesión de cuenta (v0.2)
   logic/       funciones puras: timer, growth, stats, placement, day, streak, zoom, history
   render/      isometría, atlas y dibujo del canvas
   styles/      tokens del tema visual (colores, fuentes, forma)

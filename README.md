@@ -2,7 +2,7 @@
 
 **Un pomodoro que planta árboles.**
 
-Cada bloque de enfoque se convierte en un árbol: nace cuando empezás, crece mientras trabajás y queda marchito si lo abandonás. Sin cuentas, sin servidores y sin distracciones: tu bosque vive en tu navegador.
+Cada bloque de enfoque se convierte en un árbol: nace cuando empezás, crece mientras trabajás y queda marchito si lo abandonás. Sin cuentas obligatorias y sin distracciones: tu bosque vive en tu navegador. La v0.2 suma una cuenta opcional con Google para tener los datos también en la nube y usarlos en otros dispositivos.
 
 **Probalo en [yuyito-uy.vercel.app](https://yuyito-uy.vercel.app/).**
 
@@ -93,13 +93,14 @@ En Windows, si PowerShell bloquea `npm.ps1`, usá `npm.cmd` (`npm.cmd install`, 
 | `npm run test:watch` | Vitest en modo watch |
 | `npm run format` | Prettier |
 
-El build es estático: se publica en Vercel con el preset de Vite (build `npm run build`, salida `dist`), sin variables de entorno ni servidor propio.
+El build es estático: se publica en Vercel con el preset de Vite (build `npm run build`, salida `dist`). Sin variables de entorno la app funciona en modo local igual que la v0.1; para habilitar la cuenta en la nube (v0.2) se configuran `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` siguiendo [`docs/cloud-setup.md`](./docs/cloud-setup.md).
 
 ## 🛠️ Stack y arquitectura
 
 - **React 19 + TypeScript 7 (strict)** sobre **Vite 8**.
 - **Tailwind CSS v4** en modo CSS-first: los tokens viven en `src/styles/theme.css`.
 - **Zustand** con `persist` para el estado y el guardado local versionado.
+- **Supabase** (Postgres + Auth con Google) solo en la v0.2 y de forma opcional; la app sigue funcionando sin cuenta ni red.
 - **Canvas 2D** para la pradera, sin librería de juegos.
 - **Vitest** para la lógica pura, **oxlint** y **Prettier** para el código.
 
@@ -108,11 +109,13 @@ La regla que ordena el proyecto es simple: la lógica no sabe dibujar y el dibuj
 ## Estructura
 
 ```
-docs/          plan, contexto, alcance, tema y recuperación
+docs/          plan, contexto, alcance, tema, recuperación y roadmap v0.2
+supabase/      migraciones SQL de la nube (v0.2)
 public/        sprites, tilesets y favicon
 src/
   config/      grilla, duraciones, especies, umbrales y límites
   state/       tipos, store, persistencia y migraciones
+    cloud/     cliente de Supabase y sesión de cuenta (v0.2)
   logic/       timer, crecimiento, sesiones, estadísticas, racha y dibujo lógico
   render/      isometría, atlas, luz, orientación y dibujo del canvas
   styles/      tokens del tema visual
@@ -130,18 +133,19 @@ src/
 | [`docs/scope-v2.md`](./docs/scope-v2.md) | Alcance de la segunda versión. |
 | [`docs/theming.md`](./docs/theming.md) | Paleta, tipografías, tarjetas y botones. |
 | [`docs/context.md`](./docs/context.md) | Reglas para trabajar en el repositorio. |
+| [`docs/roadmap-v0.2.md`](./docs/roadmap-v0.2.md) | Alcance, decisiones y orden de implementación de la v0.2. |
+| [`docs/cloud-setup.md`](./docs/cloud-setup.md) | Pasos manuales para Supabase, Google Cloud y Vercel (cuenta en la nube). |
 | [`docs/recovery.md`](./docs/recovery.md) | Cómo recuperar un guardado dañado. |
 | [`LICENSES.md`](./LICENSES.md) | Licencias de fuentes y arte. |
 | [`public/sprites/README.md`](./public/sprites/README.md) | Formato de los atlas de sprites. |
 
 ## Hoja de ruta
 
-- **v0.2** — economía y semillas, edición del jardín y parcelas por desbloquear.
-- **v0.3** — cuentas y sincronización, versión instalable (PWA).
-- **v0.4 y v0.5** — álbum de bosques y bosques compartidos.
-- **v1.0** — aldea, estructuras y estaciones.
+- **v0.2.0** — cuenta opcional con Google, datos en la nube, pomodoro único entre dispositivos y fusión sin perder progreso ([`docs/roadmap-v0.2.md`](./docs/roadmap-v0.2.md)).
+- **v0.2.1** — bosques compartidos con edición entre varias personas y comparación opt-in.
+- **Ideas sin concretar** — economía, semillas, calendario de planificación, álbum y PWA quedaron como ideas en [`docs/scope-v2.md`](./docs/scope-v2.md).
 
-La versión para celular está planificada para después de la v0.3; hoy la app está pensada para escritorio y no se rompe en pantallas de 360 px.
+La versión para celular está planificada para más adelante; hoy la app está pensada para escritorio y no se rompe en pantallas de 360 px.
 
 ## Desarrollo
 
