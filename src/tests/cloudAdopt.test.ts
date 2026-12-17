@@ -397,6 +397,8 @@ describe('estado sincronizable y fusión provisional de F2', () => {
         {
           ...LOCAL_TREE,
           id: 'tree-choque',
+          sessionId: 'session-choque',
+          cell: { col: 3, row: 3 },
           state: 'growing',
           stage: 1,
           accumulatedFocusMin: 10,
@@ -404,6 +406,8 @@ describe('estado sincronizable y fusión provisional de F2', () => {
         {
           ...LOCAL_TREE,
           id: 'tree-local-maduro',
+          sessionId: 'session-maduro',
+          cell: { col: 4, row: 4 },
           state: 'mature',
           stage: 4,
         },
@@ -418,6 +422,8 @@ describe('estado sincronizable y fusión provisional de F2', () => {
         {
           ...LOCAL_TREE,
           id: 'tree-choque',
+          sessionId: 'session-choque',
+          cell: { col: 3, row: 3 },
           state: 'growing',
           stage: 3,
           accumulatedFocusMin: 25,
@@ -425,6 +431,8 @@ describe('estado sincronizable y fusión provisional de F2', () => {
         {
           ...REMOTE_TREE,
           id: 'tree-local-maduro',
+          sessionId: 'session-maduro',
+          cell: { col: 4, row: 4 },
           state: 'growing',
           stage: 2,
         },

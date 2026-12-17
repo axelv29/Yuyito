@@ -3,6 +3,16 @@ import { getSupabase } from './client'
 import { contractFromPayload, type ContractPayload } from './contract'
 import { ensureDeviceIdentity } from './device'
 import { getOwnershipSyncBridge, useOwnership } from './ownershipCore'
+import {
+  emptyEntityMeta,
+  emptyTombstones,
+  formatMergeNotice,
+  mergeStates,
+  normalizeEntityMeta,
+  normalizeTombstones,
+  type EntityMeta,
+  type Tombstones,
+} from '@/logic/merge'
 import { useCloudRead } from './readStatus'
 import { armCloudSync, clearCloudBaseline, clearPendingWrite, setCloudSyncStatus } from './syncCore'
 import {
@@ -11,12 +21,12 @@ import {
   interpretRemoteRow,
   isPristineState,
   isSyncedWithRemote,
-  mergeRemoteWithLocal,
   snapshotPersisted,
   type RemoteReadResult,
 } from './state'
+import { currentLocalSyncData, emptyLocalSyncData, writeLocalSyncMeta } from './syncMeta'
 import { PERSIST_VERSION, STORAGE_KEY } from '@/state/persist'
-import { useStore } from '@/state/store'
+import { useStore, type Notice } from '@/state/store'
 import type { PersistedV10 } from '@/state/types'
 
 export type AdoptionChoice = 'merge' | 'use-cloud' | 'upload-local' | 'start-fresh'
@@ -35,6 +45,9 @@ export interface CloudAdoptOffer {
   remoteState: PersistedV10 | null
   remoteRevision: number | null
   remoteSchemaVersion: number
+  /** Marcas de tiempo y lápidas de la fila remota (F5). */
+  remoteEntityMeta: EntityMeta
+  remoteTombstones: Tombstones
   otherAccount: boolean
   recovered: boolean
 }
@@ -51,6 +64,8 @@ interface PlanAdoptionInput {
   schemaVersion: number
   ownerId: string | null
   userId: string | null
+  remoteMeta?: EntityMeta | null
+  remoteTombstones?: Tombstones | null
 }
 
 function hasRemoteData(remote: RemoteReadResult): boolean {
@@ -132,6 +147,8 @@ export function planAdoption({
   schemaVersion,
   ownerId,
   userId,
+  remoteMeta,
+  remoteTombstones,
 }: PlanAdoptionInput): AdoptionPlan {
   if (remote.kind === 'future' || remote.kind === 'invalid') {
     return { action: 'none', markOwner: false }
@@ -163,6 +180,8 @@ export function planAdoption({
       remoteState: remoteHasData ? remoteState : null,
       remoteRevision: revision,
       remoteSchemaVersion: schemaVersion,
+      remoteEntityMeta: normalizeEntityMeta(remoteMeta),
+      remoteTombstones: normalizeTombstones(remoteTombstones),
       otherAccount,
       recovered: remote.kind === 'recovered',
     },
@@ -340,7 +359,14 @@ export type SaveFailureReason = 'offline' | 'session' | 'too_large' | 'invalid' 
 
 export type SaveResult =
   | { kind: 'saved'; revision: number }
-  | { kind: 'conflict'; state: PersistedV10; revision: number; schemaVersion: number }
+  | {
+      kind: 'conflict'
+      state: PersistedV10
+      revision: number
+      schemaVersion: number
+      entityMeta: EntityMeta
+      tombstones: Tombstones
+    }
   | { kind: 'future'; version: number }
   | { kind: 'owner_lost'; payload: ContractPayload }
   | { kind: 'failed'; message: string; reason: SaveFailureReason }
@@ -400,12 +426,15 @@ async function ensureRevision(
 export async function saveStateToCloud(
   initialRevision: number | null,
   state: PersistedV10,
+  syncData?: { entityMeta?: EntityMeta | null; tombstones?: Tombstones | null },
 ): Promise<SaveResult> {
   const supabase = getSupabase()
   if (!supabase) {
     return failed(GENERIC_ERROR, 'generic')
   }
   const payload = snapshotPersisted(state)
+  const entityMeta = normalizeEntityMeta(syncData?.entityMeta)
+  const tombstones = normalizeTombstones(syncData?.tombstones)
   let expected = initialRevision
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -424,6 +453,8 @@ export async function saveStateToCloud(
         p_state: payload,
         p_schema_version: PERSIST_VERSION,
         p_device_id: ensureDeviceIdentity().id,
+        p_entity_meta: entityMeta,
+        p_tombstones: tombstones,
       })
     } catch {
       return failed(CONNECTION_ERROR, 'offline')
@@ -464,6 +495,8 @@ export async function saveStateToCloud(
               state: remote.state,
               revision,
               schemaVersion,
+              entityMeta: normalizeEntityMeta(data.entity_meta),
+              tombstones: normalizeTombstones(data.tombstones),
             }
           }
         }
@@ -534,7 +567,7 @@ function finishOffer(nextCarryOn: number): void {
   useCloudAdopt.setState({ offer: null, selected: null, busy: false, error: null })
 }
 
-function applyLocalState(next: PersistedV10, now: number): void {
+function applyLocalState(next: PersistedV10, now: number, notice: Notice | null = null): void {
   useStore.setState({
     ...next,
     pendingBreak: false,
@@ -542,6 +575,10 @@ function applyLocalState(next: PersistedV10, now: number): void {
     notice: null,
   })
   useStore.getState().reconcile(now)
+  if (notice) {
+    // El aviso de conflicto de la fusión no se pierde si reconcile no mostró otro.
+    useStore.setState({ notice })
+  }
 }
 
 export function openCloudAdoption(offer: CloudAdoptOffer, userId: string | null): void {
@@ -675,6 +712,8 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         schemaVersion: result.schemaVersion,
         ownerId: readCloudOwnerId(),
         userId,
+        remoteMeta: result.entityMeta,
+        remoteTombstones: result.tombstones,
       })
       if (next.action === 'ask') {
         useCloudAdopt.setState({
@@ -703,7 +742,10 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
       set({ busy: false, error: message })
     }
 
-    const upload = async (stateToUpload: PersistedV10): Promise<SaveResult> => {
+    const upload = async (
+      stateToUpload: PersistedV10,
+      syncData?: { entityMeta?: EntityMeta | null; tombstones?: Tombstones | null },
+    ): Promise<SaveResult> => {
       // F6: si el estado lleva un pomodoro activo, reclamar el contrato con CAS
       // antes de pisar la nube (la subida local y la fusión no pasan por sync.ts).
       const bridge = getOwnershipSyncBridge()
@@ -722,7 +764,7 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
           return failed(gate.message, 'offline')
         }
       }
-      const result = await saveStateToCloud(offer.remoteRevision, stateToUpload)
+      const result = await saveStateToCloud(offer.remoteRevision, stateToUpload, syncData)
       return result
     }
 
@@ -731,6 +773,7 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
       if (userId) {
         armCloudSync(userId, offer.remoteRevision, fresh)
       }
+      writeLocalSyncMeta(emptyLocalSyncData())
       applyLocalState(fresh, now)
       markOwner()
       finishOffer(run)
@@ -747,6 +790,10 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
       if (userId) {
         armCloudSync(userId, offer.remoteRevision, offer.remoteState)
       }
+      writeLocalSyncMeta({
+        entityMeta: normalizeEntityMeta(offer.remoteEntityMeta),
+        tombstones: normalizeTombstones(offer.remoteTombstones),
+      })
       applyLocalState(composeAdoptedState(offer.remoteState, local), now)
       markOwner()
       finishOffer(run)
@@ -754,7 +801,7 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
     }
 
     if (picked === 'upload-local') {
-      const result = await upload(local)
+      const result = await upload(local, currentLocalSyncData(now))
       if (run !== carryOn) {
         return
       }
@@ -789,9 +836,9 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         }
         return
       }
-      const mergedBase = mergeRemoteWithLocal(local, offer.remoteState)
-      // F6 (provisional hasta F5): si el pomodoro remoto es de otro dispositivo
-      // se conserva ese ?nico active; si no, se mantiene la estrategia de F2.
+      // F5: fusión real por entidad con marcas de tiempo y lápidas.
+      // F6 (§9): `active` no se fusiona; si el pomodoro remoto es de otro
+      // dispositivo se conserva ese único contrato, si no se mantiene el local.
       const core = useOwnership.getState()
       const remoteActive = offer.remoteState.active
       const remoteOwnedByOther =
@@ -799,8 +846,25 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         core.contract.hasRemoteActive &&
         core.contract.ownerDeviceId !== null &&
         core.contract.ownerDeviceId !== core.device.id
-      const merged = remoteOwnedByOther ? { ...mergedBase, active: remoteActive } : mergedBase
-      const result = await upload(merged)
+      const singleActive = remoteOwnedByOther ? remoteActive : (local.active ?? remoteActive)
+      const localSync = currentLocalSyncData(now)
+      const mergeResult = mergeStates({
+        local,
+        remote: offer.remoteState,
+        localMeta: localSync.entityMeta,
+        localTombstones: localSync.tombstones,
+        remoteMeta: offer.remoteEntityMeta ?? emptyEntityMeta(),
+        remoteTombstones: offer.remoteTombstones ?? emptyTombstones(),
+        now,
+        singleActive,
+      })
+      const merged = mergeResult.state
+      const mergeText = formatMergeNotice(mergeResult.conflicts)
+      const mergeNotice: Notice | null = mergeText ? { kind: 'warning', text: mergeText } : null
+      const result = await upload(merged, {
+        entityMeta: mergeResult.entityMeta,
+        tombstones: mergeResult.tombstones,
+      })
       if (run !== carryOn) {
         return
       }
@@ -816,7 +880,11 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         if (userId) {
           armCloudSync(userId, result.revision, merged)
         }
-        applyLocalState(merged, now)
+        writeLocalSyncMeta({
+          entityMeta: mergeResult.entityMeta,
+          tombstones: mergeResult.tombstones,
+        })
+        applyLocalState(merged, now, mergeNotice)
         markOwner()
         finishOffer(run)
         return

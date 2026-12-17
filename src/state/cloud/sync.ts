@@ -11,6 +11,7 @@ import {
 import { useCloudRead } from './readStatus'
 import { getOwnershipSyncBridge } from './ownershipCore'
 import { canonicalStringify, composeAdoptedState, snapshotPersisted, syncableState } from './state'
+import { currentLocalSyncData, writeMergedLocalSyncMeta } from './syncMeta'
 import {
   clearCloudBaseline,
   clearPendingWrite,
@@ -151,6 +152,8 @@ function reofferAfterConflict(
     schemaVersion: result.schemaVersion,
     ownerId: readCloudOwnerId(),
     userId,
+    remoteMeta: result.entityMeta,
+    remoteTombstones: result.tombstones,
   })
   if (plan.action === 'ask') {
     openCloudAdoption(plan.offer, userId)
@@ -159,6 +162,10 @@ function reofferAfterConflict(
   }
   if (plan.action === 'adopt') {
     writeCloudOwnerId(userId)
+    writeMergedLocalSyncMeta(
+      { entityMeta: result.entityMeta, tombstones: result.tombstones },
+      Date.now(),
+    )
     setCloudBaseline(userId, result.revision, plan.state)
     useStore.setState({
       ...composeAdoptedState(plan.state, useStore.getState()),
@@ -173,6 +180,10 @@ function reofferAfterConflict(
   if (plan.markOwner) {
     writeCloudOwnerId(userId)
   }
+  writeMergedLocalSyncMeta(
+    { entityMeta: result.entityMeta, tombstones: result.tombstones },
+    Date.now(),
+  )
   setCloudBaseline(userId, result.revision, result.state)
   setCloudSyncStatus('saved', null)
 }
@@ -240,7 +251,8 @@ async function flushPending(): Promise<void> {
 
   let result: SaveResult
   try {
-    result = await saveStateToCloud(pending.revision ?? base.revision, pending.state)
+    const syncData = currentLocalSyncData(Date.now())
+    result = await saveStateToCloud(pending.revision ?? base.revision, pending.state, syncData)
   } catch {
     result = { kind: 'failed', message: CONNECTION_ERROR, reason: 'offline' }
   }

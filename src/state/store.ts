@@ -67,6 +67,18 @@ import {
   STORAGE_KEY,
 } from './persist'
 import { isActiveRemoteControlled, isLocalStartBlocked, useOwnership } from './cloud/ownershipCore'
+import {
+  recordForestArchived,
+  recordForestCreated,
+  recordForestDeleted,
+  recordForestUpdated,
+  recordPlanCreated,
+  recordPlanTasks,
+  recordPlanTitle,
+  recordSessionCreated,
+  recordSessionTasks,
+  recordSettingsUpdated,
+} from './cloud/syncMeta'
 
 export type NoticeKind = 'info' | 'success' | 'warning' | 'danger'
 
@@ -436,6 +448,7 @@ export const useStore = create<StoreState>()(
               text: '¡Pomodoro completado! El árbol quedó en la pradera.',
             },
           }))
+          recordSessionCreated(active.id, endedAt)
           return
         }
 
@@ -512,6 +525,7 @@ export const useStore = create<StoreState>()(
                     text: `Bloque ${completedPomodoros} completado. Podés continuar con otro bloque o terminar la sesión.`,
                   },
         })
+        recordSessionCreated(active.id, endedAt)
       }
 
       const initialForest = createDefaultForest()
@@ -572,13 +586,15 @@ export const useStore = create<StoreState>()(
               text: 'Bosque creado. Ya podés empezar a plantar.',
             },
           }))
+          recordForestCreated(forest.id, now)
 
           return forest.id
         },
 
         updateForest: (id, input) => {
+          const previous = get().forests.find((forest) => forest.id === id)
           const name = input.name.trim().slice(0, FOREST_NAME_MAX_LENGTH)
-          if (!name) {
+          if (!name || !previous) {
             return
           }
 
@@ -609,6 +625,10 @@ export const useStore = create<StoreState>()(
                 : forest,
             ),
           }))
+          const updated = get().forests.find((forest) => forest.id === id)
+          if (updated) {
+            recordForestUpdated(id, previous, updated, Date.now())
+          }
         },
 
         archiveForest: (id, now) => {
@@ -625,6 +645,9 @@ export const useStore = create<StoreState>()(
               activeForestId: state.activeForestId === id ? fallback : state.activeForestId,
             }
           })
+          if (get().forests.some((forest) => forest.id === id)) {
+            recordForestArchived(id, now)
+          }
         },
 
         unarchiveForest: (id) => {
@@ -643,9 +666,20 @@ export const useStore = create<StoreState>()(
               activeForestId: hasActive ? state.activeForestId : id,
             }
           })
+          if (get().forests.some((forest) => forest.id === id)) {
+            recordForestArchived(id, Date.now())
+          }
         },
 
         deleteForest: (id) => {
+          const before = get()
+          const removedSessionIds = before.sessions
+            .filter((session) => session.forestId === id)
+            .map((session) => session.id)
+          const removedPlanIds = before.plans
+            .filter((plan) => plan.forestId === id)
+            .map((plan) => plan.id)
+          const existed = before.forests.some((forest) => forest.id === id)
           set((state) => {
             const forests = state.forests.filter((forest) => forest.id !== id)
             const fallback =
@@ -668,6 +702,12 @@ export const useStore = create<StoreState>()(
               activeForestId: state.activeForestId === id ? fallback : state.activeForestId,
             }
           })
+          if (existed) {
+            recordForestDeleted(id, Date.now(), {
+              sessionIds: removedSessionIds,
+              planIds: removedPlanIds,
+            })
+          }
         },
 
         selectForest: (id) => {
@@ -689,6 +729,9 @@ export const useStore = create<StoreState>()(
               task.id === taskId ? { ...task, status: nextTaskStatus(task.status) } : task,
             )
 
+          const before = get()
+          const isPlan = before.plans.some((item) => item.id === entryKey)
+          const isSession = before.sessions.some((record) => record.id === entryKey)
           set((state) => {
             const plan = state.plans.find((item) => item.id === entryKey)
             if (plan) {
@@ -715,6 +758,11 @@ export const useStore = create<StoreState>()(
               ),
             }
           })
+          if (isPlan) {
+            recordPlanTasks(entryKey, Date.now())
+          } else if (isSession) {
+            recordSessionTasks(entryKey, Date.now())
+          }
         },
 
         startSession: (input, now) => {
@@ -882,6 +930,7 @@ export const useStore = create<StoreState>()(
             activePlanId: plan.id,
             notice: null,
           })
+          recordPlanCreated(plan.id, now)
           startPlanPomodoro(plan, now)
         },
 
@@ -1042,6 +1091,7 @@ export const useStore = create<StoreState>()(
 
         renamePlanTitle: (planId, title) => {
           const nextTitle = title.trim().slice(0, SESSION_TITLE_MAX_LENGTH)
+          const previous = get().plans.find((plan) => plan.id === planId)
           set((state) => ({
             plans: state.plans.map((plan) =>
               plan.id === planId ? { ...plan, title: nextTitle || plan.title } : plan,
@@ -1054,6 +1104,9 @@ export const useStore = create<StoreState>()(
                 }
               : {}),
           }))
+          if (previous && nextTitle && nextTitle !== previous.title) {
+            recordPlanTitle(planId, Date.now())
+          }
         },
 
         /** Compatibilidad con el auto-inicio: retoma la sesión o empieza una simple. */
@@ -1319,6 +1372,7 @@ export const useStore = create<StoreState>()(
                     : 'El árbol quedó marchito. La sesión se cerró; podés empezar otra cuando quieras.',
               },
             })
+            recordSessionCreated(active.id, now)
             return
           }
 
@@ -1369,6 +1423,7 @@ export const useStore = create<StoreState>()(
               text: 'El árbol quedó marchito. La sesión se cerró; podés empezar otra cuando quieras.',
             },
           }))
+          recordSessionCreated(active.id, now)
         },
 
         skipBreak: () => {
@@ -1451,7 +1506,10 @@ export const useStore = create<StoreState>()(
             get().continueOpenPlan(Date.now())
           }
         },
-        updateSettings: (patch) => set((state) => ({ settings: { ...state.settings, ...patch } })),
+        updateSettings: (patch) => {
+          set((state) => ({ settings: { ...state.settings, ...patch } }))
+          recordSettingsUpdated(patch, Date.now())
+        },
         markStreakIntroShown: (dayKey) =>
           set((state) =>
             state.streakIntroShownOn === dayKey ? state : { streakIntroShownOn: dayKey },

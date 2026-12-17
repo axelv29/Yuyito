@@ -1,5 +1,6 @@
+import { mergeStates } from '@/logic/merge'
 import { emptyState, isPersistedState, migrate, PERSIST_VERSION } from '@/state/persist'
-import type { Forest, PersistedV10, SessionPlan, Tree } from '@/state/types'
+import type { PersistedV10 } from '@/state/types'
 
 export type RemoteReadResult =
   | { kind: 'empty' }
@@ -142,106 +143,15 @@ export function isSyncedWithRemote(local: PersistedV10, remote: PersistedV10): b
   return canonicalStringify(syncableState(local)) === canonicalStringify(syncableState(remote))
 }
 
-function mergeById<T>(
-  local: T[],
-  remote: T[],
-  getId: (item: T) => string,
-  pick: (localItem: T, remoteItem: T) => T,
-): T[] {
-  const merged = new Map<string, T>()
-  for (const item of local) {
-    merged.set(getId(item), item)
-  }
-  for (const item of remote) {
-    const id = getId(item)
-    const current = merged.get(id)
-    merged.set(id, current === undefined ? item : pick(current, item))
-  }
-  return [...merged.values()]
-}
-
-function pickForest(local: Forest, _remote: Forest): Forest {
-  return local
-}
-
-function pickPlan(local: SessionPlan, remote: SessionPlan): SessionPlan {
-  if (remote.completedPomodoros > local.completedPomodoros) {
-    return remote
-  }
-  if (
-    remote.completedPomodoros === local.completedPomodoros &&
-    remote.focusElapsedMin > local.focusElapsedMin
-  ) {
-    return remote
-  }
-  return local
-}
-
-function pickTree(local: Tree, remote: Tree): Tree {
-  const localGrowing = local.state === 'growing'
-  const remoteGrowing = remote.state === 'growing'
-  if (!localGrowing && remoteGrowing) {
-    return local
-  }
-  if (localGrowing && !remoteGrowing) {
-    return remote
-  }
-  if (!localGrowing && !remoteGrowing) {
-    return local
-  }
-  if (remote.accumulatedFocusMin > local.accumulatedFocusMin) {
-    return remote
-  }
-  if (remote.accumulatedFocusMin === local.accumulatedFocusMin && remote.stage > local.stage) {
-    return remote
-  }
-  return local
-}
-
 /**
- * Unión conservadora de F2 (la fusión por entidad con marcas de tiempo llega en
- * F5): nunca pierde un id presente en alguno de los dos lados y prefiere lo
- * local ante empates. Tema y racha quedan los de este dispositivo.
+ * Fusión por entidad (F5) sin metadatos: árboles y planes se resuelven por
+ * regla y, ante empates o textos sin marca de tiempo, prefiere lo local. Tema
+ * y racha quedan los de este dispositivo; `active` no se fusiona (se conserva
+ * el local y, si no hay, el remoto). Para la fusión real con marcas de tiempo y
+ * lápidas usar `mergeStates()` de `src/logic/merge.ts`.
  */
 export function mergeRemoteWithLocal(local: PersistedV10, remote: PersistedV10): PersistedV10 {
-  const forests = mergeById(local.forests, remote.forests, (item) => item.id, pickForest)
-  const trees = mergeById(local.trees, remote.trees, (item) => item.id, pickTree)
-  const sessions = mergeById(
-    local.sessions,
-    remote.sessions,
-    (item) => item.id,
-    (l) => l,
-  )
-  const plans = mergeById(local.plans, remote.plans, (item) => item.id, pickPlan)
-
-  const forestIds = new Set(forests.map((forest) => forest.id))
-  const planIds = new Set(plans.map((plan) => plan.id))
-  const pickId = (preferred: string | null, fallback: string | null, ids: Set<string>) => {
-    if (preferred !== null && ids.has(preferred)) {
-      return preferred
-    }
-    if (fallback !== null && ids.has(fallback)) {
-      return fallback
-    }
-    return ids.values().next().value ?? null
-  }
-  const activeForestId =
-    pickId(local.activeForestId, remote.activeForestId, forestIds) ?? local.activeForestId
-  const activePlanId = pickId(local.activePlanId, remote.activePlanId, planIds)
-
-  return {
-    version: PERSIST_VERSION,
-    forests,
-    activeForestId,
-    trees,
-    sessions,
-    plans,
-    active: local.active ?? remote.active,
-    activePlanId,
-    settings: local.settings,
-    display: local.display,
-    streakIntroShownOn: local.streakIntroShownOn,
-  }
+  return mergeStates({ local, remote }).state
 }
 
 /** Estado limpio para empezar de cero sin arrastrar datos de otra cuenta. */

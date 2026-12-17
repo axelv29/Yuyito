@@ -31,6 +31,7 @@ import {
   setCloudSyncStatus,
 } from './syncCore'
 import { resumePendingCloudUpload, runCloudSilent, stopCloudSync } from './sync'
+import { syncDataFromRow, writeLocalSyncMeta, writeMergedLocalSyncMeta } from './syncMeta'
 import { useStore } from '@/state/store'
 import type { PersistedV10 } from '@/state/types'
 
@@ -120,6 +121,7 @@ export function handleRemoteRow(
   }
 
   const record = isRecord(row) ? row : {}
+  const rowSync = syncDataFromRow(record)
   const remoteActive =
     result.kind === 'valid' || result.kind === 'recovered' ? result.state.active : null
   // Columnas del contrato del pomodoro (F6), fuera de PersistedV10.
@@ -137,6 +139,8 @@ export function handleRemoteRow(
     schemaVersion,
     ownerId: readCloudOwnerId(),
     userId,
+    remoteMeta: rowSync.entityMeta,
+    remoteTombstones: rowSync.tombstones,
   })
 
   if (plan.action === 'adopt') {
@@ -146,6 +150,9 @@ export function handleRemoteRow(
       // cambio local queda pendiente y se sube solo.
       armCloudSync(userId, revision, plan.state)
     }
+    // La metadata remota se guarda antes de reconciliar para no pisar las
+    // marcas que registre un enfoque vencido al completarse.
+    writeLocalSyncMeta(rowSync)
     const applied = adoptRemoteState(plan.state, now)
     if (applied && userId) {
       writeCloudOwnerId(userId)
@@ -166,6 +173,7 @@ export function handleRemoteRow(
     if (plan.markOwner && userId) {
       writeCloudOwnerId(userId)
     }
+    writeMergedLocalSyncMeta(rowSync, now)
     if (userId) {
       const baselineState =
         result.kind === 'valid' || result.kind === 'recovered' ? result.state : local
@@ -231,7 +239,9 @@ export async function refreshRemoteRow(userId: string, now: number): Promise<boo
   try {
     const { data, error } = await supabase
       .from('user_state')
-      .select('state, schema_version, revision, active_owner, active_heartbeat_at')
+      .select(
+        'state, schema_version, revision, active_owner, active_heartbeat_at, entity_meta, tombstones',
+      )
       .eq('user_id', userId)
       .maybeSingle()
     if (error || !isRecord(data)) {
@@ -291,6 +301,7 @@ export async function refreshRemoteRow(userId: string, now: number): Promise<boo
       return false
     }
     const latestLocal = useStore.getState()
+    writeMergedLocalSyncMeta(syncDataFromRow(record), now)
     runCloudSilent(() => {
       useStore.setState({
         ...composeAdoptedState(remote, latestLocal),
@@ -315,6 +326,7 @@ export async function refreshRemoteRow(userId: string, now: number): Promise<boo
   }
 
   const latestLocal = useStore.getState()
+  writeMergedLocalSyncMeta(syncDataFromRow(record), now)
   runCloudSilent(() => {
     useStore.setState({
       ...composeAdoptedState(remote, latestLocal),
@@ -406,7 +418,9 @@ export async function startCloudRead(userId: string): Promise<void> {
   try {
     const { data, error } = await supabase
       .from('user_state')
-      .select('state, schema_version, revision, active_owner, active_heartbeat_at')
+      .select(
+        'state, schema_version, revision, active_owner, active_heartbeat_at, entity_meta, tombstones',
+      )
       .eq('user_id', userId)
       .maybeSingle()
 

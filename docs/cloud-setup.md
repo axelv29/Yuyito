@@ -50,7 +50,16 @@ Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
    no modifica `0001` y también es idempotente. Agrega `active_owner` y
    `active_heartbeat_at` a `user_state`, las RPC del contrato del pomodoro y
    actualiza `save_user_state` para que no se pueda pisar un `active` ajeno.
-6. Comprobar en **Table Editor** que aparecen las tres tablas.
+6. Para la fusión por entidad (F5), repetir con
+   [`supabase/migrations/0003_entity_meta_conflict.sql`](../supabase/migrations/0003_entity_meta_conflict.sql):
+   **SQL Editor → New query**, pegar todo el contenido y apretar **Run**.
+   Debe decir "Success. No rows returned". Requiere `0001` y `0002` aplicadas;
+   no modifica las anteriores y también es idempotente. Actualiza
+   `save_user_state` para que, ante un `conflict` o `version_too_old`, devuelva
+   también `entity_meta` y `tombstones` de la fila vigente. La app funciona
+   igual si esta migración todavía no está aplicada (fusiona con el respaldo
+   local), pero conviene aplicarla para resolver por marcas de tiempo y lápidas.
+7. Comprobar en **Table Editor** que aparecen las tres tablas.
 
 ### Qué es cada cosa y para qué sirve
 
@@ -189,7 +198,7 @@ Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
 | La pantalla de Google muestra una URL larga en vez de "Yuyito" | En Google Cloud → **Google Auth Platform → Branding**, poner **App name** = `Yuyito` y guardar; Google puede tardar un rato en reflejar el cambio de marca |
 | Google muestra `Error 400: redirect_uri_mismatch` | El **Authorized redirect URI** de Google Cloud no coincide exactamente con el callback de Supabase. En Supabase → Authentication → Providers → Google copiá el campo **Callback URL (for OAuth)** (con el botón de copiar) y pegalo en Google Cloud → Google Auth Platform → Clients → tu cliente OAuth → **Authorized redirect URIs**. Debe ser `https://<project-ref>.supabase.co/auth/v1/callback`, sin barra final y con el mismo project ref que `VITE_SUPABASE_URL`. Guardar y esperar unos minutos. Las URLs `http://localhost:5173` y `https://yuyito-uy.vercel.app` van en **Authorized JavaScript origins**, no en redirect URIs |
 | "La dirección de la app no está habilitada en Supabase" | Falta el origen en **Authentication → Redirect URLs** o el Site URL no coincide |
-| "Falta aplicar alguna migración SQL en Supabase" | Falta correr `0001_cloud_foundation.sql`, `0002_pomodoro_owner.sql` o alguna falló: correr la que falte en SQL Editor |
+| "Falta aplicar alguna migración SQL en Supabase" | Falta correr `0001_cloud_foundation.sql`, `0002_pomodoro_owner.sql`, `0003_entity_meta_conflict.sql` o alguna falló: correr la que falte en SQL Editor (la app sigue funcionando sin `0003`, pero la fusión usa el respaldo local sin metadatos) |
 | "Cancelaste el ingreso con Google" | Se cerró la ventana de Google o se apretó Cancelar; con la app en Testing, revisar que tu correo esté en Test users |
 | Ajustes dice "La cuenta en la nube no está configurada en este entorno" | Faltan las variables en `.env.local` o no se reinició el servidor / no se redeployó |
 | "No pudimos conectarnos" | Sin internet o el proyecto de Supabase está pausado (el plan gratuito lo pausa tras una semana sin uso; se reactiva desde el dashboard) |
