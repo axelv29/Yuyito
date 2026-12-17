@@ -1,7 +1,10 @@
+import { getSupabase } from './client'
+
 /**
  * Identidad del dispositivo (F6, §9.1): un uuid estable y una etiqueta
  * automática según navegador + sistema ("Chrome en Windows", "Safari en
  * iPhone"). Vive en `yuyito.device` (localStorage), fuera de PersistedV10.
+ * El nombre se puede editar desde Ajustes → Cuenta (F7).
  */
 
 export const DEVICE_KEY = 'yuyito.device'
@@ -170,7 +173,61 @@ export function ensureDeviceIdentity(
   return identity
 }
 
+/** Limpia un nombre de dispositivo (recorta espacios y limita el largo). */
+export function normalizeDeviceLabel(value: unknown): string | null {
+  return cleanLabel(value)
+}
+
+/**
+ * Cambia el nombre del dispositivo local conservando su uuid y sin tocar
+ * `yuyito` (PersistedV10). Devuelve la identidad nueva o `null` si el nombre
+ * queda vacío.
+ */
+export function setStoredDeviceLabel(
+  label: string,
+  storage: Storage | null = browserStorage(),
+  userAgent: string | null = typeof navigator === 'undefined' ? '' : (navigator.userAgent ?? ''),
+): DeviceIdentity | null {
+  const cleaned = cleanLabel(label)
+  if (!cleaned) {
+    return null
+  }
+  const current = ensureDeviceIdentity(storage, userAgent ?? '')
+  if (current.label === cleaned) {
+    return current
+  }
+  const next: DeviceIdentity = { id: current.id, label: cleaned }
+  cached = next
+  writeStoredDeviceIdentity(next, storage)
+  return next
+}
+
 /** Solo para tests: olvida la identidad en memoria. */
 export function resetDeviceIdentityCache(): void {
   cached = null
+}
+
+/**
+ * Upsert del dispositivo en `public.devices` con `register_device` (0001).
+ * Nunca bloquea ni rompe el guardado local: si no hay red o sesión, el
+ * nombre queda igual en `yuyito.device`.
+ */
+export function registerDeviceInCloud(
+  identity: DeviceIdentity,
+  supabase: ReturnType<typeof getSupabase> = getSupabase(),
+): void {
+  if (!supabase) {
+    return
+  }
+  try {
+    const result: unknown = supabase.rpc('register_device', {
+      p_device_id: identity.id,
+      p_label: identity.label,
+    })
+    if (result && typeof (result as Promise<unknown>).catch === 'function') {
+      void (result as Promise<unknown>).catch(() => {})
+    }
+  } catch {
+    // El nombre en la nube es cosmético: el local ya quedó guardado.
+  }
 }

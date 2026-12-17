@@ -14,7 +14,13 @@ import {
   type Tombstones,
 } from '@/logic/merge'
 import { useCloudRead } from './readStatus'
-import { armCloudSync, clearCloudBaseline, clearPendingWrite, setCloudSyncStatus } from './syncCore'
+import {
+  armCloudSync,
+  clearCloudBaseline,
+  clearPendingWrite,
+  recordCloudUpload,
+  setCloudSyncStatus,
+} from './syncCore'
 import {
   composeAdoptedState,
   freshLocalState,
@@ -815,6 +821,7 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
       }
       if (result.kind === 'saved') {
         if (userId) {
+          recordCloudUpload(userId)
           armCloudSync(userId, result.revision, local)
         }
         markOwner()
@@ -878,6 +885,7 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
       }
       if (result.kind === 'saved') {
         if (userId) {
+          recordCloudUpload(userId)
           armCloudSync(userId, result.revision, merged)
         }
         writeLocalSyncMeta({

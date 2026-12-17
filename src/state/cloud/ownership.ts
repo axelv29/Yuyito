@@ -1,4 +1,3 @@
-import { getSupabase } from './client'
 import {
   abandonPomodoro,
   claimPomodoroOwner,
@@ -8,7 +7,12 @@ import {
   type ContractPayload,
   type RpcProblem,
 } from './contract'
-import { ensureDeviceIdentity, type DeviceIdentity } from './device'
+import {
+  ensureDeviceIdentity,
+  registerDeviceInCloud,
+  setStoredDeviceLabel,
+  type DeviceIdentity,
+} from './device'
 import {
   FOLLOWER_REFRESH_MS,
   HEARTBEAT_INTERVAL_MS,
@@ -214,22 +218,35 @@ function handleInactiveWhileOwner(): void {
 /* Registro del dispositivo al iniciar sesión                                 */
 /* -------------------------------------------------------------------------- */
 
-function registerDevice(device: DeviceIdentity): void {
-  const supabase = getSupabase()
-  if (!supabase) {
-    return
+export interface UpdateDeviceLabelOptions {
+  /** Fuerza o evita el upsert en `public.devices`; por defecto, solo con sesión. */
+  syncToCloud?: boolean
+}
+
+/**
+ * Cambia el nombre del dispositivo actual (F7): conserva el uuid, actualiza
+ * `yuyito.device` y el store de identidad (`useOwnership`), y con sesión
+ * actualiza `public.devices` por `register_device` sin bloquear la UI ni
+ * romper si falla la red. Devuelve `null` si el nombre queda vacío.
+ */
+export function updateDeviceLabel(
+  label: string,
+  options: UpdateDeviceLabelOptions = {},
+): DeviceIdentity | null {
+  const identity = setStoredDeviceLabel(label)
+  if (!identity) {
+    return null
   }
-  try {
-    const result: unknown = supabase.rpc('register_device', {
-      p_device_id: device.id,
-      p_label: device.label,
-    })
-    if (result && typeof (result as Promise<unknown>).catch === 'function') {
-      void (result as Promise<unknown>).catch(() => {})
-    }
-  } catch {
-    // El registro del nombre es cosmético: el contrato igual funciona con el id.
+  const core = useOwnership.getState()
+  core.setDevice(identity)
+  if (core.contract.ownerDeviceId === identity.id) {
+    core.applyContract({ ownerLabel: identity.label })
   }
+  const syncToCloud = options.syncToCloud ?? currentUserId !== null
+  if (syncToCloud) {
+    registerDeviceInCloud(identity)
+  }
+  return identity
 }
 
 /* -------------------------------------------------------------------------- */
@@ -770,7 +787,7 @@ export function initOwnership(userId: string): void {
   useOwnership.getState().resetForAccountChange()
   useOwnership.getState().setDevice(device)
   attachListeners()
-  registerDevice(device)
+  registerDeviceInCloud(device)
   heartbeatTimer = setInterval(() => {
     void heartbeatTick()
   }, HEARTBEAT_INTERVAL_MS)

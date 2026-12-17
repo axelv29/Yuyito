@@ -1,16 +1,16 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { LogIn, LogOut } from 'lucide-react'
+import { SYNC_STATUS_LABELS, lastUploadText } from '@/state/cloud/accountPanel'
 import { initialsFor, useCloudAuth, type CloudAccount } from '@/state/cloud/auth'
-import { useCloudSync, type CloudSyncStatus } from '@/state/cloud/syncCore'
-import { TrashIcon } from './icons'
-
-const SYNC_LABELS: Record<Exclude<CloudSyncStatus, 'idle'>, string> = {
-  saved: 'Guardado en la nube',
-  syncing: 'Sincronizando…',
-  offline: 'Sin conexión · tus cambios se guardan en este dispositivo',
-  error: 'No se pudo subir · tus datos siguen en este dispositivo',
-  conflict: 'Conflicto con los datos de la nube',
-}
+import {
+  DEVICE_LABEL_MAX_LENGTH,
+  ensureDeviceIdentity,
+  type DeviceIdentity,
+} from '@/state/cloud/device'
+import { updateDeviceLabel } from '@/state/cloud/ownership'
+import { useOwnership } from '@/state/cloud/ownershipCore'
+import { useCloudSync } from '@/state/cloud/syncCore'
+import { PencilIcon, TrashIcon } from './icons'
 
 /** Indicador discreto del estado de subida (F4). */
 function CloudSyncIndicator() {
@@ -28,8 +28,131 @@ function CloudSyncIndicator() {
       title={hasDetail && message ? message : undefined}
     >
       <span className="cloud-sync__dot" aria-hidden="true" />
-      <span className="min-w-0">{SYNC_LABELS[status]}</span>
+      <span className="min-w-0">{SYNC_STATUS_LABELS[status]}</span>
     </p>
+  )
+}
+
+/** Nombre del dispositivo actual (F7): local, editable con un lápiz. */
+function DeviceNameRow({ signedIn }: { signedIn: boolean }) {
+  const ownershipDevice = useOwnership((state) => state.device)
+  const [initialDevice] = useState<DeviceIdentity>(() => ensureDeviceIdentity())
+  const device = ownershipDevice.id.length > 0 ? ownershipDevice : initialDevice
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const editButtonRef = useRef<HTMLButtonElement>(null)
+  const wasEditing = useRef(false)
+  const errorId = useId()
+
+  useEffect(() => {
+    if (editing) {
+      wasEditing.current = true
+      inputRef.current?.focus()
+      inputRef.current?.select()
+      return
+    }
+    if (wasEditing.current) {
+      wasEditing.current = false
+      editButtonRef.current?.focus()
+    }
+  }, [editing])
+
+  const startEditing = () => {
+    setDraft(device.label)
+    setError(null)
+    setEditing(true)
+  }
+
+  const cancelEditing = () => {
+    setError(null)
+    setEditing(false)
+  }
+
+  const saveLabel = () => {
+    if (!draft.trim()) {
+      setError('Escribí un nombre para el dispositivo.')
+      inputRef.current?.focus()
+      return
+    }
+    const next = updateDeviceLabel(draft, { syncToCloud: signedIn })
+    if (!next) {
+      setError('Escribí un nombre para el dispositivo.')
+      return
+    }
+    setDraft(next.label)
+    setError(null)
+    setEditing(false)
+  }
+
+  return (
+    <div className="account-device">
+      <div className="min-w-0 flex-1">
+        <p className="type-caption type-muted">Este dispositivo</p>
+        {editing ? (
+          <form
+            className="mt-1 flex flex-col gap-2"
+            onSubmit={(event) => {
+              event.preventDefault()
+              saveLabel()
+            }}
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              className="field-input"
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value)
+                if (error) {
+                  setError(null)
+                }
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  cancelEditing()
+                }
+              }}
+              maxLength={DEVICE_LABEL_MAX_LENGTH}
+              aria-label="Nombre del dispositivo"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? errorId : undefined}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="submit" className="btn btn-primary btn--sm">
+                Guardar
+              </button>
+              <button type="button" className="btn btn-secondary btn--sm" onClick={cancelEditing}>
+                Cancelar
+              </button>
+            </div>
+          </form>
+        ) : (
+          <p className="type-body account-device__name">{device.label}</p>
+        )}
+        {error && (
+          <p id={errorId} className="type-caption account-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+      {!editing && (
+        <button
+          ref={editButtonRef}
+          type="button"
+          className="icon-button"
+          onClick={startEditing}
+          aria-label="Editar nombre del dispositivo"
+          title="Editar nombre"
+        >
+          <PencilIcon />
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -103,6 +226,8 @@ export function AccountSection() {
   const signInWithGoogle = useCloudAuth((state) => state.signInWithGoogle)
   const signOut = useCloudAuth((state) => state.signOut)
   const dismissError = useCloudAuth((state) => state.dismissError)
+  const lastUpload = useCloudSync((state) => state.lastUpload)
+  const [now] = useState(() => Date.now())
 
   return (
     <section className="flex flex-col gap-2" aria-label="Cuenta">
@@ -138,6 +263,10 @@ export function AccountSection() {
           </div>
 
           <CloudSyncIndicator />
+
+          <p className="type-caption type-muted account-last-upload">
+            {lastUploadText(lastUpload, account.id, now)}
+          </p>
 
           {rowState === 'error' && rowError && (
             <p className="type-caption account-error" role="alert">
@@ -183,6 +312,8 @@ export function AccountSection() {
           </button>
         </p>
       )}
+
+      <DeviceNameRow signedIn={status === 'signed-in'} />
     </section>
   )
 }

@@ -10,6 +10,7 @@ import {
   armCloudSync,
   clearCloudBaseline,
   initialCloudSyncState,
+  readLastUpload,
   readPendingWrite,
   setCloudSyncStatus,
   useCloudSync,
@@ -211,6 +212,39 @@ describe('subida automática', () => {
 
     expect(readPendingWrite(storage)).toBeNull()
     expect(useCloudSync.getState().status).toBe('saved')
+  })
+
+  it('anota la última subida confirmada en yuyito.last-sync', async () => {
+    vi.setSystemTime(NOW)
+    mockSupabase(() => saved(4))
+    const initial = localWithTree(TREE_A)
+    setLocalState(initial)
+    startCloudSync(USER)
+    armCloudSync(USER, 3, initial)
+    expect(useCloudSync.getState().lastUpload).toBeNull()
+
+    setLocalState({ ...initial, settings: { ...initial.settings, focusMin: 40 } })
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(useCloudSync.getState().status).toBe('saved')
+    expect(useCloudSync.getState().lastUpload).toEqual({ userId: USER, at: NOW + 1500 })
+    expect(readLastUpload(storage)).toEqual({ userId: USER, at: NOW + 1500 })
+  })
+
+  it('si la subida falla no anota última subida', async () => {
+    vi.setSystemTime(NOW)
+    mockSupabase(() => {
+      throw new Error('Failed to fetch')
+    })
+    const initial = localWithTree(TREE_A)
+    setLocalState(initial)
+    startCloudSync(USER)
+    armCloudSync(USER, 3, initial)
+
+    setLocalState({ ...initial, settings: { ...initial.settings, focusMin: 40 } })
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(useCloudSync.getState().status).toBe('offline')
+    expect(useCloudSync.getState().lastUpload).toBeNull()
+    expect(readLastUpload(storage)).toBeNull()
   })
 
   it('no sube cambios que solo afectan display o racha', async () => {

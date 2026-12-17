@@ -733,6 +733,31 @@
     padding: 0;
   }
 
+  /* Nombre del dispositivo actual: fila editable en Ajustes → Cuenta (F7). */
+  .account-device {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    min-width: 0;
+    padding-top: 0.55rem;
+    border-top: var(--border-hairline) solid var(--card-border-color);
+  }
+
+  .account-device__name {
+    color: var(--color-ink);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .account-device .field-input {
+    padding-top: 0.42rem;
+    padding-bottom: 0.42rem;
+  }
+
+  .account-last-upload {
+    color: var(--color-muted);
+  }
+
   .account-actions {
     display: flex;
     flex: 0 0 auto;

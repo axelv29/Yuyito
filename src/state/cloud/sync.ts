@@ -17,7 +17,9 @@ import {
   clearPendingWrite,
   getCloudBaseline,
   isBrowserOffline,
+  readLastUploadForUser,
   readPendingWrite,
+  recordCloudUpload,
   setCloudBaseline,
   setCloudBaselineRaw,
   setCloudSyncStatus,
@@ -280,6 +282,7 @@ async function flushPending(): Promise<void> {
   if (result.kind === 'saved') {
     retryAttempt = 0
     setCloudBaseline(userId, result.revision, pending.state)
+    recordCloudUpload(userId)
     if (bridge) {
       // Late o libera el contrato sin bloquear el indicador de subida.
       void bridge.afterSave(pending.state).catch(() => {})
@@ -419,6 +422,7 @@ export function startCloudSync(userId: string): void {
   retryAttempt = 0
   clearCloudBaseline()
   activeUserId = userId
+  useCloudSync.setState({ lastUpload: readLastUploadForUser(userId) })
   setCloudSyncStatus(isBrowserOffline() ? 'offline' : 'idle', null)
 }
 
@@ -430,5 +434,6 @@ export function stopCloudSync(): void {
   uploading = false
   retryAttempt = 0
   clearCloudBaseline()
+  useCloudSync.setState({ lastUpload: null })
   setCloudSyncStatus('idle', null)
 }
