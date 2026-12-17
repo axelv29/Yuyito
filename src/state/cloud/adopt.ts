@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { getSupabase } from './client'
 import { useCloudRead } from './readStatus'
+import { armCloudSync, clearCloudBaseline, clearPendingWrite, setCloudSyncStatus } from './syncCore'
 import {
   composeAdoptedState,
   freshLocalState,
@@ -332,11 +333,13 @@ function positiveInteger(value: unknown): number | null {
   return null
 }
 
+export type SaveFailureReason = 'offline' | 'session' | 'too_large' | 'invalid' | 'generic'
+
 export type SaveResult =
   | { kind: 'saved'; revision: number }
   | { kind: 'conflict'; state: PersistedV10; revision: number; schemaVersion: number }
   | { kind: 'future'; version: number }
-  | { kind: 'failed'; message: string }
+  | { kind: 'failed'; message: string; reason: SaveFailureReason }
 
 const CONNECTION_ERROR =
   'No pudimos conectarnos con la nube. Tus datos siguen intactos en este dispositivo; probá de nuevo cuando vuelva la conexión.'
@@ -353,27 +356,35 @@ function formatMegabytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`
 }
 
+type SaveFailure = Extract<SaveResult, { kind: 'failed' }>
+
+function failed(message: string, reason: SaveFailureReason): SaveFailure {
+  return { kind: 'failed', message, reason }
+}
+
 async function ensureRevision(
   supabase: NonNullable<ReturnType<typeof getSupabase>>,
-): Promise<number | string> {
+): Promise<number | SaveFailure> {
   try {
     const { data, error } = await supabase.rpc('ensure_user_state')
     if (error) {
-      return /jwt|session|token/i.test(error.message) ? SESSION_ERROR : CONNECTION_ERROR
+      return /jwt|session|token/i.test(error.message ?? '')
+        ? failed(SESSION_ERROR, 'session')
+        : failed(CONNECTION_ERROR, 'offline')
     }
     if (!isRecord(data)) {
-      return GENERIC_ERROR
+      return failed(GENERIC_ERROR, 'generic')
     }
     if (data.outcome === 'unauthenticated') {
-      return SESSION_ERROR
+      return failed(SESSION_ERROR, 'session')
     }
     if (data.outcome !== 'ready') {
-      return GENERIC_ERROR
+      return failed(GENERIC_ERROR, 'generic')
     }
     const revision = positiveInteger(data.revision)
-    return revision ?? GENERIC_ERROR
+    return revision ?? failed(GENERIC_ERROR, 'generic')
   } catch {
-    return CONNECTION_ERROR
+    return failed(CONNECTION_ERROR, 'offline')
   }
 }
 
@@ -388,7 +399,7 @@ export async function saveStateToCloud(
 ): Promise<SaveResult> {
   const supabase = getSupabase()
   if (!supabase) {
-    return { kind: 'failed', message: GENERIC_ERROR }
+    return failed(GENERIC_ERROR, 'generic')
   }
   const payload = snapshotPersisted(state)
   let expected = initialRevision
@@ -396,8 +407,8 @@ export async function saveStateToCloud(
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (expected === null) {
       const ensured = await ensureRevision(supabase)
-      if (typeof ensured === 'string') {
-        return { kind: 'failed', message: ensured }
+      if (typeof ensured !== 'number') {
+        return ensured
       }
       expected = ensured
     }
@@ -410,28 +421,25 @@ export async function saveStateToCloud(
         p_schema_version: PERSIST_VERSION,
       })
     } catch {
-      return { kind: 'failed', message: CONNECTION_ERROR }
+      return failed(CONNECTION_ERROR, 'offline')
     }
 
     if (response.error) {
       const message = response.error.message ?? ''
-      return {
-        kind: 'failed',
-        message: /jwt|session|token/i.test(message) ? SESSION_ERROR : CONNECTION_ERROR,
-      }
+      return /jwt|session|token/i.test(message)
+        ? failed(SESSION_ERROR, 'session')
+        : failed(CONNECTION_ERROR, 'offline')
     }
 
     const data: unknown = response.data
     if (!isRecord(data)) {
-      return { kind: 'failed', message: GENERIC_ERROR }
+      return failed(GENERIC_ERROR, 'generic')
     }
 
     switch (data.outcome) {
       case 'saved': {
         const revision = positiveInteger(data.revision)
-        return revision === null
-          ? { kind: 'failed', message: GENERIC_ERROR }
-          : { kind: 'saved', revision }
+        return revision === null ? failed(GENERIC_ERROR, 'generic') : { kind: 'saved', revision }
       }
       case 'conflict': {
         const schemaVersion =
@@ -454,7 +462,7 @@ export async function saveStateToCloud(
             }
           }
         }
-        return { kind: 'failed', message: GENERIC_ERROR }
+        return failed(GENERIC_ERROR, 'generic')
       }
       case 'version_too_old': {
         const version =
@@ -466,28 +474,27 @@ export async function saveStateToCloud(
       case 'too_large': {
         const bytes = typeof data.bytes === 'number' ? data.bytes : 0
         const limit = typeof data.limit === 'number' ? data.limit : 4 * 1024 * 1024
-        return {
-          kind: 'failed',
-          message: `Tus datos ocupan ${formatMegabytes(bytes)} y la nube admite hasta ${formatMegabytes(limit)}. No se subió nada; este dispositivo conserva tus datos.`,
-        }
+        return failed(
+          `Tus datos ocupan ${formatMegabytes(bytes)} y la nube admite hasta ${formatMegabytes(limit)}. No se subió nada; este dispositivo conserva tus datos.`,
+          'too_large',
+        )
       }
       case 'missing':
         expected = null
         break
       case 'unauthenticated':
-        return { kind: 'failed', message: SESSION_ERROR }
+        return failed(SESSION_ERROR, 'session')
       case 'invalid':
-        return {
-          kind: 'failed',
-          message:
-            'La nube no aceptó los datos porque no tenían el formato esperado. No se subió nada.',
-        }
+        return failed(
+          'La nube no aceptó los datos porque no tenían el formato esperado. No se subió nada.',
+          'invalid',
+        )
       default:
-        return { kind: 'failed', message: GENERIC_ERROR }
+        return failed(GENERIC_ERROR, 'generic')
     }
   }
 
-  return { kind: 'failed', message: GENERIC_ERROR }
+  return failed(GENERIC_ERROR, 'generic')
 }
 
 /* -------------------------------------------------------------------------- */
@@ -641,6 +648,9 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
       if (run !== carryOn) {
         return
       }
+      clearCloudBaseline()
+      clearPendingWrite()
+      setCloudSyncStatus('idle', null)
       useCloudRead.setState({
         phase: 'done',
         writesBlocked: true,
@@ -649,13 +659,44 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
       finishOffer(run)
     }
 
+    const handleConflict = (result: Extract<SaveResult, { kind: 'conflict' }>) => {
+      setCloudSyncStatus('conflict', CONFLICT_MESSAGE)
+      const next = planAdoption({
+        local: snapshotPersisted(useStore.getState()),
+        remote: { kind: 'valid', state: result.state },
+        revision: result.revision,
+        schemaVersion: result.schemaVersion,
+        ownerId: readCloudOwnerId(),
+        userId,
+      })
+      if (next.action === 'ask') {
+        useCloudAdopt.setState({
+          offer: next.offer,
+          selected: next.offer.recommended,
+          busy: false,
+          error: CONFLICT_MESSAGE,
+        })
+      } else {
+        set({ busy: false, error: CONFLICT_MESSAGE })
+      }
+    }
+
+    const handleFailure = (result: Extract<SaveResult, { kind: 'failed' }>) => {
+      setCloudSyncStatus(result.reason === 'offline' ? 'offline' : 'error', result.message)
+      set({ busy: false, error: result.message })
+    }
+
     const upload = async (stateToUpload: PersistedV10): Promise<SaveResult> => {
       const result = await saveStateToCloud(offer.remoteRevision, stateToUpload)
       return result
     }
 
     if (picked === 'start-fresh') {
-      applyLocalState(freshLocalState(local), now)
+      const fresh = freshLocalState(local)
+      if (userId) {
+        armCloudSync(userId, offer.remoteRevision, fresh)
+      }
+      applyLocalState(fresh, now)
       markOwner()
       finishOffer(run)
       return
@@ -667,6 +708,9 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
           set({ busy: false, error: GENERIC_ERROR })
         }
         return
+      }
+      if (userId) {
+        armCloudSync(userId, offer.remoteRevision, offer.remoteState)
       }
       applyLocalState(composeAdoptedState(offer.remoteState, local), now)
       markOwner()
@@ -684,32 +728,18 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         return
       }
       if (result.kind === 'saved') {
+        if (userId) {
+          armCloudSync(userId, result.revision, local)
+        }
         markOwner()
         finishOffer(run)
         return
       }
       if (result.kind === 'conflict') {
-        const next = planAdoption({
-          local: snapshotPersisted(useStore.getState()),
-          remote: { kind: 'valid', state: result.state },
-          revision: result.revision,
-          schemaVersion: result.schemaVersion,
-          ownerId: readCloudOwnerId(),
-          userId,
-        })
-        if (next.action === 'ask') {
-          useCloudAdopt.setState({
-            offer: next.offer,
-            selected: next.offer.recommended,
-            busy: false,
-            error: CONFLICT_MESSAGE,
-          })
-        } else {
-          set({ busy: false, error: CONFLICT_MESSAGE })
-        }
+        handleConflict(result)
         return
       }
-      set({ busy: false, error: result.message })
+      handleFailure(result)
       return
     }
 
@@ -730,33 +760,19 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         return
       }
       if (result.kind === 'saved') {
+        if (userId) {
+          armCloudSync(userId, result.revision, merged)
+        }
         applyLocalState(merged, now)
         markOwner()
         finishOffer(run)
         return
       }
       if (result.kind === 'conflict') {
-        const next = planAdoption({
-          local: snapshotPersisted(useStore.getState()),
-          remote: { kind: 'valid', state: result.state },
-          revision: result.revision,
-          schemaVersion: result.schemaVersion,
-          ownerId: readCloudOwnerId(),
-          userId,
-        })
-        if (next.action === 'ask') {
-          useCloudAdopt.setState({
-            offer: next.offer,
-            selected: next.offer.recommended,
-            busy: false,
-            error: CONFLICT_MESSAGE,
-          })
-        } else {
-          set({ busy: false, error: CONFLICT_MESSAGE })
-        }
+        handleConflict(result)
         return
       }
-      set({ busy: false, error: result.message })
+      handleFailure(result)
     }
   },
 }))

@@ -1,7 +1,8 @@
 import type { User } from '@supabase/supabase-js'
 import { create } from 'zustand'
 import { getSupabase, hasCloudConfig } from './client'
-import { resetCloudRead, startCloudRead } from './read'
+import { resetCloudRead, startCloudRead, useCloudRead } from './read'
+import { startCloudSync } from './sync'
 
 export interface CloudAccount {
   id: string
@@ -229,6 +230,7 @@ function applySession(user: User | null): void {
       if (currentUserId !== account.id) {
         return
       }
+      startCloudSync(account.id)
       void prepareUserRow(account.id)
       void startCloudRead(account.id)
     }, 0)
@@ -267,6 +269,13 @@ export function startCloudAuth(): void {
   window.addEventListener('pageshow', () => {
     if (useCloudAuth.getState().busy) {
       useCloudAuth.setState({ busy: false })
+    }
+  })
+
+  // Si la lectura inicial falló por falta de red, se reintenta al reconectar.
+  window.addEventListener('online', () => {
+    if (currentUserId && useCloudRead.getState().phase === 'error') {
+      void startCloudRead(currentUserId)
     }
   })
 

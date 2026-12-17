@@ -4729,6 +4729,51 @@
   text-transform: uppercase;
 }
 
+/* Indicador discreto de sincronización en Ajustes → Cuenta (F4). */
+.cloud-sync {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--color-muted);
+  line-height: 1.35;
+}
+
+.cloud-sync__dot {
+  flex: 0 0 auto;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background-color: var(--color-muted);
+}
+
+.cloud-sync--saved .cloud-sync__dot {
+  background-color: var(--palette-cta);
+}
+
+.cloud-sync--syncing .cloud-sync__dot {
+  background-color: var(--palette-accent);
+  animation: cloud-sync-pulse 1.2s ease-in-out infinite;
+}
+
+.cloud-sync--offline .cloud-sync__dot {
+  background-color: var(--palette-wood);
+}
+
+.cloud-sync--error .cloud-sync__dot,
+.cloud-sync--conflict .cloud-sync__dot {
+  background-color: var(--color-danger);
+}
+
+@keyframes cloud-sync-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

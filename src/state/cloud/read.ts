@@ -19,6 +19,8 @@ import {
   snapshotPersisted,
   type RemoteReadResult,
 } from './state'
+import { armCloudSync, clearCloudBaseline, readPendingWrite, setCloudSyncStatus } from './syncCore'
+import { resumePendingCloudUpload, stopCloudSync } from './sync'
 import { useStore } from '@/state/store'
 import type { PersistedV10 } from '@/state/types'
 
@@ -81,6 +83,8 @@ export function handleRemoteRow(
 
   if (result.kind === 'future') {
     resetCloudAdopt()
+    clearCloudBaseline()
+    setCloudSyncStatus('idle', null)
     useCloudRead.setState({
       phase: 'done',
       writesBlocked: true,
@@ -91,6 +95,8 @@ export function handleRemoteRow(
 
   if (result.kind === 'invalid') {
     resetCloudAdopt()
+    clearCloudBaseline()
+    setCloudSyncStatus('idle', null)
     useCloudRead.setState({
       phase: 'error',
       writesBlocked: false,
@@ -116,9 +122,19 @@ export function handleRemoteRow(
   })
 
   if (plan.action === 'adopt') {
+    const armed = Boolean(userId) && isPristineState(useStore.getState())
+    if (armed && userId) {
+      // Se arma antes de bajar: si la bajada reconcilia un enfoque vencido, ese
+      // cambio local queda pendiente y se sube solo.
+      armCloudSync(userId, revision, plan.state)
+    }
     const applied = adoptRemoteState(plan.state, now)
     if (applied && userId) {
       writeCloudOwnerId(userId)
+    }
+    if (!applied) {
+      clearCloudBaseline()
+      setCloudSyncStatus('idle', null)
     }
     useCloudRead.setState({
       phase: 'done',
@@ -132,6 +148,14 @@ export function handleRemoteRow(
     if (plan.markOwner && userId) {
       writeCloudOwnerId(userId)
     }
+    if (userId) {
+      const baselineState =
+        result.kind === 'valid' || result.kind === 'recovered' ? result.state : local
+      armCloudSync(userId, revision, baselineState)
+    } else {
+      clearCloudBaseline()
+      setCloudSyncStatus('idle', null)
+    }
     useCloudRead.setState({
       phase: 'done',
       writesBlocked: false,
@@ -140,6 +164,8 @@ export function handleRemoteRow(
     return result
   }
 
+  clearCloudBaseline()
+  setCloudSyncStatus('idle', null)
   openCloudAdoption(plan.offer, userId)
   useCloudRead.setState({
     phase: 'done',
@@ -164,6 +190,7 @@ export function resetCloudRead(): void {
   runId += 1
   clearReadTimer()
   resetCloudAdopt()
+  stopCloudSync()
   useCloudRead.setState(initialCloudReadState())
 }
 
@@ -181,6 +208,19 @@ export async function startCloudRead(userId: string): Promise<void> {
   const currentRun = ++runId
   clearReadTimer()
   resetCloudAdopt()
+
+  // Si quedó una escritura pendiente de una sesión anterior (F4), se sube sin
+  // volver a preguntar: el dispositivo ya tenía decidido su camino.
+  const pending = readPendingWrite()
+  if (pending && pending.userId === userId) {
+    writeCloudOwnerId(userId)
+    useCloudRead.setState({ phase: 'done', writesBlocked: false, notice: null })
+    resumePendingCloudUpload(userId)
+    return
+  }
+
+  clearCloudBaseline()
+  setCloudSyncStatus('idle', null)
   useCloudRead.setState({ phase: 'reading', writesBlocked: false, notice: null })
 
   const fail = () => {

@@ -1,7 +1,37 @@
 import { useState, type ReactNode } from 'react'
 import { LogIn, LogOut } from 'lucide-react'
 import { initialsFor, useCloudAuth, type CloudAccount } from '@/state/cloud/auth'
+import { useCloudSync, type CloudSyncStatus } from '@/state/cloud/syncCore'
 import { TrashIcon } from './icons'
+
+const SYNC_LABELS: Record<Exclude<CloudSyncStatus, 'idle'>, string> = {
+  saved: 'Guardado en la nube',
+  syncing: 'Sincronizando…',
+  offline: 'Sin conexión · tus cambios se guardan en este dispositivo',
+  error: 'No se pudo subir · tus datos siguen en este dispositivo',
+  conflict: 'Conflicto con los datos de la nube',
+}
+
+/** Indicador discreto del estado de subida (F4). */
+function CloudSyncIndicator() {
+  const status = useCloudSync((state) => state.status)
+  const message = useCloudSync((state) => state.message)
+  if (status === 'idle') {
+    return null
+  }
+  const hasDetail = status === 'offline' || status === 'error' || status === 'conflict'
+  return (
+    <p
+      className={`type-caption cloud-sync cloud-sync--${status}`}
+      role="status"
+      aria-live="polite"
+      title={hasDetail && message ? message : undefined}
+    >
+      <span className="cloud-sync__dot" aria-hidden="true" />
+      <span className="min-w-0">{SYNC_LABELS[status]}</span>
+    </p>
+  )
+}
 
 interface AccountActionProps {
   label: string
@@ -106,6 +136,8 @@ export function AccountSection() {
               </AccountAction>
             </div>
           </div>
+
+          <CloudSyncIndicator />
 
           {rowState === 'error' && rowError && (
             <p className="type-caption account-error" role="alert">
