@@ -411,7 +411,7 @@ Se actualiza al cerrar cada función (no antes).
 | --- | --- |
 | F1 Cuenta y sesión con Google | Hecho (2026-12-16): login con Google, fila en `user_state` (`schema_version = 0`), RLS/RPC en `0001_cloud_foundation.sql`, card en Ajustes y tests. Probado a mano en local y en producción (commit `342bba7`). Configuración en [`cloud-setup.md`](./cloud-setup.md) |
 | F2 Primera subida y adopción de datos locales | Pendiente |
-| F3 Leer en otro dispositivo | Pendiente |
+| F3 Leer en otro dispositivo | Hecho (2026-12-17): `src/state/cloud/read.ts` lee `user_state` al iniciar con sesión en un dispositivo sin progreso local, valida/migra/rescata el documento, conserva tema y racha locales, aplica y llama a `reconcile(now)` (completa un enfoque vencido que llega de la nube). Si no valida no escribe nada y avisa; si `schema_version` remota es mayor bloquea escrituras con aviso y botón Recargar (`CloudNotice`). Gate en `App.tsx` solo mientras el dispositivo está vacío y la lectura está en curso (timeout 8 s). Tests en `src/tests/cloudRead.test.ts`; `lint`, `test` (293) y `build` en verde. Falta verificación manual cruzada en un segundo dispositivo (requiere datos reales en la nube; se puede hacer al cerrar F2, que es la que sube) |
 | F4 Subir cambios y funcionar sin red | Pendiente |
 | F5 Fusión por entidad y conflictos | Pendiente |
 | F6 Dueño del pomodoro y aviso de sesión en curso | Pendiente |

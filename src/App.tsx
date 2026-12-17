@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BreakPrompt } from '@/components/BreakPrompt'
+import { CloudNotice } from '@/components/CloudNotice'
 import { CompletionToast } from '@/components/CompletionToast'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DevPanel } from '@/components/DevPanel'
@@ -34,6 +35,8 @@ import {
 } from '@/logic/notifications'
 import { buildHistory } from '@/logic/history'
 import { useStore } from '@/state/store'
+import { useCloudAuth } from '@/state/cloud/auth'
+import { useCloudRead } from '@/state/cloud/read'
 import { speciesForFocusMin } from '@/config/species'
 import { describeForestCountdown } from '@/logic/forest'
 import { selectActiveForest } from '@/state/selectors'
@@ -65,6 +68,8 @@ function App() {
   const resolvedTheme = useThemeMode(display.themeMode)
   const notice = useStore((state) => state.notice)
   const storageIssue = useStorageStatus((state) => state.issue)
+  const cloudAuthStatus = useCloudAuth((state) => state.status)
+  const cloudReadPhase = useCloudRead((state) => state.phase)
   const pendingBreak = useStore((state) => state.pendingBreak)
   const pendingOpenContinue = useStore((state) => state.pendingOpenContinue)
   const startBreak = useStore((state) => state.startBreak)
@@ -492,6 +497,31 @@ function App() {
     [updateDisplay],
   )
 
+  // En un dispositivo sin progreso propio, con sesión iniciada, esperamos la
+  // primera lectura de la nube antes de mostrar la pradera. Si falla o demora,
+  // `startCloudRead` la suelta y seguimos con el guardado local.
+  const localPristine =
+    trees.length === 0 &&
+    sessions.length === 0 &&
+    plans.length === 0 &&
+    active === null &&
+    activePlanId === null
+  const waitingForCloud =
+    localPristine &&
+    (cloudAuthStatus === 'loading' ||
+      (cloudAuthStatus === 'signed-in' &&
+        (cloudReadPhase === 'idle' || cloudReadPhase === 'reading')))
+
+  if (waitingForCloud) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background px-4 text-ink">
+        <p className="type-body type-muted" role="status" aria-live="polite">
+          Cargando tu bosque desde la nube…
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div
       className={
@@ -517,6 +547,7 @@ function App() {
       </header>
 
       <StorageNotice />
+      <CloudNotice />
       {notificationHint && (
         <NotificationNotice
           message={notificationHint}

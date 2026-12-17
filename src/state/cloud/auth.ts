@@ -1,6 +1,7 @@
 import type { User } from '@supabase/supabase-js'
 import { create } from 'zustand'
 import { getSupabase, hasCloudConfig } from './client'
+import { resetCloudRead, startCloudRead } from './read'
 
 export interface CloudAccount {
   id: string
@@ -154,7 +155,7 @@ export function accountRowErrorMessage(error: unknown): string {
 let started = false
 let currentUserId: string | null = null
 
-async function prepareUserRow(): Promise<void> {
+async function prepareUserRow(userId: string): Promise<void> {
   const supabase = getSupabase()
   if (!supabase) {
     return
@@ -164,6 +165,10 @@ async function prepareUserRow(): Promise<void> {
 
   try {
     const { data, error } = await supabase.rpc('ensure_user_state')
+
+    if (currentUserId !== userId) {
+      return
+    }
 
     if (error) {
       useCloudAuth.setState({
@@ -189,6 +194,9 @@ async function prepareUserRow(): Promise<void> {
       })
     }
   } catch (error) {
+    if (currentUserId !== userId) {
+      return
+    }
     useCloudAuth.setState({ rowState: 'error', rowError: accountRowErrorMessage(error) })
   }
 }
@@ -196,6 +204,7 @@ async function prepareUserRow(): Promise<void> {
 function applySession(user: User | null): void {
   if (!user) {
     currentUserId = null
+    resetCloudRead()
     useCloudAuth.setState((state) => ({
       status: 'signed-out',
       account: null,
@@ -214,9 +223,14 @@ function applySession(user: User | null): void {
   clearAuthParamsFromUrl()
 
   if (isNewAccount) {
+    resetCloudRead()
     // Diferido para no encadenar llamadas de red dentro del callback de Auth.
     setTimeout(() => {
-      void prepareUserRow()
+      if (currentUserId !== account.id) {
+        return
+      }
+      void prepareUserRow(account.id)
+      void startCloudRead(account.id)
     }, 0)
   }
 }
@@ -343,6 +357,7 @@ export const useCloudAuth = create<CloudAuthState>((set) => ({
     }
 
     currentUserId = null
+    resetCloudRead()
     set({
       busy: false,
       status: 'signed-out',
