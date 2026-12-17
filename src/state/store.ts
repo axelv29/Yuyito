@@ -66,6 +66,7 @@ import {
   persistStorage,
   STORAGE_KEY,
 } from './persist'
+import { isActiveRemoteControlled, isLocalStartBlocked, useOwnership } from './cloud/ownershipCore'
 
 export type NoticeKind = 'info' | 'success' | 'warning' | 'danger'
 
@@ -130,6 +131,20 @@ function makeId(): string {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+/** F6: el `active` local pertenece a otro dispositivo (modo lectura). */
+function activeIsRemoteOwned(): boolean {
+  return isActiveRemoteControlled(useStore.getState().active)
+}
+
+/** F6: iniciar/continuar queda bloqueado y muestra la card de decisión. */
+function blockStartIfRemoteOwned(): boolean {
+  if (!isLocalStartBlocked(useStore.getState().active)) {
+    return false
+  }
+  useOwnership.getState().showPrompt()
+  return true
 }
 
 function treeFromProjection(
@@ -703,6 +718,9 @@ export const useStore = create<StoreState>()(
         },
 
         startSession: (input, now) => {
+          if (blockStartIfRemoteOwned()) {
+            return
+          }
           if (get().active) {
             return
           }
@@ -868,6 +886,9 @@ export const useStore = create<StoreState>()(
         },
 
         continuePlan: (now) => {
+          if (blockStartIfRemoteOwned()) {
+            return
+          }
           if (get().active) {
             return
           }
@@ -890,6 +911,9 @@ export const useStore = create<StoreState>()(
         },
 
         continueOpenPlan: (now) => {
+          if (blockStartIfRemoteOwned()) {
+            return
+          }
           if (get().active) {
             return
           }
@@ -1034,6 +1058,9 @@ export const useStore = create<StoreState>()(
 
         /** Compatibilidad con el auto-inicio: retoma la sesión o empieza una simple. */
         startFocus: (now) => {
+          if (blockStartIfRemoteOwned()) {
+            return
+          }
           if (get().active) {
             return
           }
@@ -1070,6 +1097,9 @@ export const useStore = create<StoreState>()(
         },
 
         startBreak: (now) => {
+          if (blockStartIfRemoteOwned()) {
+            return
+          }
           if (get().active) {
             return
           }
@@ -1116,6 +1146,9 @@ export const useStore = create<StoreState>()(
         },
 
         pause: (now) => {
+          if (activeIsRemoteOwned()) {
+            return
+          }
           const active = get().active
           if (!active) {
             return
@@ -1134,6 +1167,9 @@ export const useStore = create<StoreState>()(
         },
 
         resume: (now) => {
+          if (activeIsRemoteOwned()) {
+            return
+          }
           const active = get().active
           if (!active || active.pausedAt === null) {
             return
@@ -1154,6 +1190,9 @@ export const useStore = create<StoreState>()(
         },
 
         abandon: (now) => {
+          if (activeIsRemoteOwned()) {
+            return
+          }
           const active = get().active
           if (!active) {
             return
@@ -1333,6 +1372,9 @@ export const useStore = create<StoreState>()(
         },
 
         skipBreak: () => {
+          if (activeIsRemoteOwned()) {
+            return
+          }
           if (get().active?.kind === 'break') {
             const shouldContinue = get().pendingOpenContinue
             set({
@@ -1354,6 +1396,11 @@ export const useStore = create<StoreState>()(
         },
 
         reconcile: (now) => {
+          // Un pomodoro de otro dispositivo no se completa ni cierra acá:
+          // solo el dueño ejecuta reconcile (§9.6).
+          if (activeIsRemoteOwned()) {
+            return
+          }
           const active = get().active
           if (!active) {
             return

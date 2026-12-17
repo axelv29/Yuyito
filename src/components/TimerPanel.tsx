@@ -3,6 +3,13 @@ import { History } from 'lucide-react'
 import { FOCUS_MINUTES } from '@/config/timer'
 import type { View } from '@/config/views'
 import { elapsedMs, remainingMs } from '@/logic/timer'
+import {
+  isFollowerMode,
+  modeFromOwnership,
+  ownerDisplayLabel,
+  useOwnership,
+} from '@/state/cloud/ownershipCore'
+import { showDecisionPrompt } from '@/state/cloud/ownership'
 import { selectActiveForest, selectStats } from '@/state/selectors'
 import { useStore } from '@/state/store'
 import { CloseIcon, EyeOffIcon, GearIcon, PauseIcon, PlayIcon } from './icons'
@@ -57,6 +64,33 @@ export function TimerPanel({
   const openPlan = plans.find((plan) => plan.id === activePlanId && plan.finishedAt === null)
   const planForest = openPlan ? selectActiveForest(forests, openPlan.forestId) : null
   const [showSettings, setShowSettings] = useState(false)
+  const ownershipDevice = useOwnership((state) => state.device)
+  const ownershipContract = useOwnership((state) => state.contract)
+  const ownershipDetached = useOwnership((state) => state.detached)
+  const ownershipRemoteActive = useOwnership((state) => state.remoteActive)
+  const ownershipMode =
+    active !== null
+      ? modeFromOwnership(
+          {
+            device: ownershipDevice,
+            contract: ownershipContract,
+            detached: ownershipDetached,
+            remoteActive: ownershipRemoteActive,
+          },
+          active,
+        )
+      : 'free'
+  const remoteReadOnly = active !== null && isFollowerMode(ownershipMode)
+  const ownerLabel = ownerDisplayLabel(
+    ownershipContract.ownerLabel,
+    ownershipContract.ownerDeviceId,
+  )
+  const readOnlyText =
+    ownershipMode === 'follower-paused'
+      ? `Modo lectura · en pausa en «${ownerLabel}»`
+      : ownershipMode === 'follower-stale'
+        ? `Modo lectura · «${ownerLabel}» dejó de responder`
+        : `Modo lectura · el pomodoro corre en «${ownerLabel}»`
 
   const isPaused = active?.pausedAt !== null && active?.pausedAt !== undefined
   const focusMin = openPlan?.focusMin ?? settings.focusMin ?? FOCUS_MINUTES
@@ -213,14 +247,14 @@ export function TimerPanel({
               </>
             )}
 
-            {active && canPause && (
+            {active && !remoteReadOnly && canPause && (
               <button type="button" className="btn btn-primary" onClick={handlePause}>
                 {isPaused ? <PlayIcon /> : <PauseIcon />}
                 {isPaused ? 'Reanudar' : 'Pausar'}
               </button>
             )}
 
-            {active && (
+            {active && !remoteReadOnly && (
               <>
                 {active.kind === 'break' ? (
                   <button type="button" className="btn btn-secondary" onClick={skipBreak}>
@@ -233,6 +267,22 @@ export function TimerPanel({
                   </button>
                 )}
               </>
+            )}
+
+            {active && remoteReadOnly && (
+              <div className="ownership-readonly">
+                <p className="type-caption">{readOnlyText}</p>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn--sm"
+                  onClick={() => {
+                    setShowSettings(false)
+                    showDecisionPrompt()
+                  }}
+                >
+                  Ver opciones
+                </button>
+              </div>
             )}
           </div>
         </>

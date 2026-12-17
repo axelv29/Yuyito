@@ -6,6 +6,7 @@ import {
   resetCloudAdopt,
   writeCloudOwnerId,
 } from './adopt'
+import { applyRowOwnership, isActiveRemoteControlled, useOwnership } from './ownershipCore'
 import {
   initialCloudReadState,
   useCloudRead,
@@ -13,14 +14,23 @@ import {
   type CloudReadPhase,
 } from './readStatus'
 import {
+  canonicalStringify,
   composeAdoptedState,
   interpretRemoteRow,
   isPristineState,
   snapshotPersisted,
+  syncableState,
   type RemoteReadResult,
 } from './state'
-import { armCloudSync, clearCloudBaseline, readPendingWrite, setCloudSyncStatus } from './syncCore'
-import { resumePendingCloudUpload, stopCloudSync } from './sync'
+import {
+  armCloudSync,
+  clearCloudBaseline,
+  getCloudBaseline,
+  readPendingWrite,
+  setCloudBaselineRaw,
+  setCloudSyncStatus,
+} from './syncCore'
+import { resumePendingCloudUpload, runCloudSilent, stopCloudSync } from './sync'
 import { useStore } from '@/state/store'
 import type { PersistedV10 } from '@/state/types'
 
@@ -65,7 +75,11 @@ export function adoptRemoteState(remote: PersistedV10, now: number): boolean {
     pendingOpenContinue: false,
     notice: null,
   })
-  useStore.getState().reconcile(now)
+  // Un pomodoro de otro dispositivo es de solo lectura: no se completa ni se
+  // cierra acá. Sin dueño (fila anterior a F6) se reconcilia igual que hoy.
+  if (!isActiveRemoteControlled(next.active)) {
+    useStore.getState().reconcile(now)
+  }
   return true
 }
 
@@ -106,6 +120,10 @@ export function handleRemoteRow(
   }
 
   const record = isRecord(row) ? row : {}
+  const remoteActive =
+    result.kind === 'valid' || result.kind === 'recovered' ? result.state.active : null
+  // Columnas del contrato del pomodoro (F6), fuera de PersistedV10.
+  applyRowOwnership(record, remoteActive, now)
   const revision = positiveRevision(record.revision)
   const schemaVersion =
     typeof record.schema_version === 'number' && Number.isInteger(record.schema_version)
@@ -175,6 +193,143 @@ export function handleRemoteRow(
   return result
 }
 
+/**
+ * Refresca en segundo plano la fila remota para un seguidor (F6): solo aplica
+ * cuando este dispositivo está limpio (sin escritura pendiente y su estado
+ * sincronizable coincide con la última versión confirmada). Ante datos locales
+ * sucios no pisa nada (la fusión por entidad es F5); una fila futura o dañada
+ * tampoco se aplica. El contrato del pomodoro se actualiza antes de reconciliar
+ * para no cerrar un pomodoro ajeno.
+ */
+export async function refreshRemoteRow(userId: string, now: number): Promise<boolean> {
+  const supabase = getSupabase()
+  if (!supabase) {
+    return false
+  }
+  const base = getCloudBaseline()
+  if (base.userId !== userId || base.revision === null) {
+    return false
+  }
+  if (readPendingWrite()) {
+    return false
+  }
+  const detachedFollower = (): boolean => {
+    const core = useOwnership.getState()
+    return (
+      core.detached &&
+      core.contract.hasRemoteActive &&
+      core.contract.ownerDeviceId !== null &&
+      core.contract.ownerDeviceId !== core.device.id
+    )
+  }
+  const initial = snapshotPersisted(useStore.getState())
+  if (canonicalStringify(syncableState(initial)) !== base.syncedJson && !detachedFollower()) {
+    return false
+  }
+
+  let row: unknown
+  try {
+    const { data, error } = await supabase
+      .from('user_state')
+      .select('state, schema_version, revision, active_owner, active_heartbeat_at')
+      .eq('user_id', userId)
+      .maybeSingle()
+    if (error || !isRecord(data)) {
+      return false
+    }
+    row = data
+  } catch {
+    return false
+  }
+
+  const afterWait = getCloudBaseline()
+  if (afterWait.userId !== userId || afterWait.revision === null) {
+    return false
+  }
+  if (readPendingWrite()) {
+    return false
+  }
+  const local = snapshotPersisted(useStore.getState())
+  if (canonicalStringify(syncableState(local)) !== afterWait.syncedJson && !detachedFollower()) {
+    return false
+  }
+
+  const interpretation = interpretRemoteRow(row)
+  if (interpretation.kind !== 'valid' && interpretation.kind !== 'recovered') {
+    return false
+  }
+  const record = row as Record<string, unknown>
+  const revision = positiveRevision(record.revision)
+  if (revision === null || revision < (afterWait.revision ?? 0)) {
+    return false
+  }
+  const remote = interpretation.state
+  const core = useOwnership.getState()
+  const rawOwner = record.active_owner
+  const rowOwner =
+    typeof rawOwner === 'string' && rawOwner.trim().length > 0 ? rawOwner.trim() : null
+  // La frescura la decide el servidor (get_pomodoro_contract) cuando el
+  // contrato ya está cargado para el mismo dueño y active; la fila no la pisa.
+  const sameContract =
+    core.contract.loaded &&
+    !core.contract.unavailable &&
+    core.contract.hasRemoteActive &&
+    core.contract.ownerDeviceId === rowOwner &&
+    core.contract.remoteActiveId === (remote.active?.id ?? null)
+  applyRowOwnership(record, remote.active, now, sameContract ? core.contract.fresh : undefined)
+
+  // Dueño anterior que soltó su active (F6): sigue el contrato ajeno sin
+  // volver a bajar el pomodoro a su reloj. Si el dueño lo cerró o abandonó,
+  // se adopta el estado cerrado y vuelve a libre.
+  if (detachedFollower()) {
+    if (remote.active !== null) {
+      setCloudBaselineRaw({
+        userId,
+        revision,
+        syncedJson: canonicalStringify(syncableState(remote)),
+      })
+      return false
+    }
+    const latestLocal = useStore.getState()
+    runCloudSilent(() => {
+      useStore.setState({
+        ...composeAdoptedState(remote, latestLocal),
+        pendingBreak: false,
+        pendingOpenContinue: false,
+        notice: null,
+      })
+    })
+    armCloudSync(userId, revision, remote)
+    useOwnership.setState({ detached: false, dismissedKey: null, error: null })
+    if (!isActiveRemoteControlled(useStore.getState().active)) {
+      useStore.getState().reconcile(now)
+    }
+    return true
+  }
+
+  const sameState =
+    revision === afterWait.revision &&
+    canonicalStringify(syncableState(remote)) === afterWait.syncedJson
+  if (sameState) {
+    return false
+  }
+
+  const latestLocal = useStore.getState()
+  runCloudSilent(() => {
+    useStore.setState({
+      ...composeAdoptedState(remote, latestLocal),
+      pendingBreak: false,
+      pendingOpenContinue: false,
+      notice: null,
+    })
+  })
+  armCloudSync(userId, revision, remote)
+  if (!isActiveRemoteControlled(useStore.getState().active)) {
+    useStore.getState().reconcile(now)
+  }
+  return true
+}
+
 let runId = 0
 let readTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -190,6 +345,7 @@ export function resetCloudRead(): void {
   runId += 1
   clearReadTimer()
   resetCloudAdopt()
+  useOwnership.getState().resetContract()
   stopCloudSync()
   useCloudRead.setState(initialCloudReadState())
 }
@@ -250,7 +406,7 @@ export async function startCloudRead(userId: string): Promise<void> {
   try {
     const { data, error } = await supabase
       .from('user_state')
-      .select('state, schema_version, revision')
+      .select('state, schema_version, revision, active_owner, active_heartbeat_at')
       .eq('user_id', userId)
       .maybeSingle()
 

@@ -1,5 +1,8 @@
 import { create } from 'zustand'
 import { getSupabase } from './client'
+import { contractFromPayload, type ContractPayload } from './contract'
+import { ensureDeviceIdentity } from './device'
+import { getOwnershipSyncBridge, useOwnership } from './ownershipCore'
 import { useCloudRead } from './readStatus'
 import { armCloudSync, clearCloudBaseline, clearPendingWrite, setCloudSyncStatus } from './syncCore'
 import {
@@ -339,6 +342,7 @@ export type SaveResult =
   | { kind: 'saved'; revision: number }
   | { kind: 'conflict'; state: PersistedV10; revision: number; schemaVersion: number }
   | { kind: 'future'; version: number }
+  | { kind: 'owner_lost'; payload: ContractPayload }
   | { kind: 'failed'; message: string; reason: SaveFailureReason }
 
 const CONNECTION_ERROR =
@@ -419,6 +423,7 @@ export async function saveStateToCloud(
         p_expected_revision: expected,
         p_state: payload,
         p_schema_version: PERSIST_VERSION,
+        p_device_id: ensureDeviceIdentity().id,
       })
     } catch {
       return failed(CONNECTION_ERROR, 'offline')
@@ -482,6 +487,8 @@ export async function saveStateToCloud(
       case 'missing':
         expected = null
         break
+      case 'owner_lost':
+        return { kind: 'owner_lost', payload: contractFromPayload(data) }
       case 'unauthenticated':
         return failed(SESSION_ERROR, 'session')
       case 'invalid':
@@ -686,7 +693,35 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
       set({ busy: false, error: result.message })
     }
 
+    const handleOwnerLost = async (result: Extract<SaveResult, { kind: 'owner_lost' }>) => {
+      const bridge = getOwnershipSyncBridge()
+      const message = bridge ? await bridge.onOwnerLost(result.payload) : GENERIC_ERROR
+      if (run !== carryOn) {
+        return
+      }
+      setCloudSyncStatus('error', message)
+      set({ busy: false, error: message })
+    }
+
     const upload = async (stateToUpload: PersistedV10): Promise<SaveResult> => {
+      // F6: si el estado lleva un pomodoro activo, reclamar el contrato con CAS
+      // antes de pisar la nube (la subida local y la fusión no pasan por sync.ts).
+      const bridge = getOwnershipSyncBridge()
+      if (stateToUpload.active !== null && bridge) {
+        const gate = await bridge.beforeActiveSave(stateToUpload)
+        if (run !== carryOn) {
+          return failed(GENERIC_ERROR, 'generic')
+        }
+        if (gate.action === 'abort') {
+          if (gate.status !== 'idle') {
+            setCloudSyncStatus(gate.status, gate.message)
+          }
+          return failed(gate.message ?? GENERIC_ERROR, 'generic')
+        }
+        if (gate.action === 'retry') {
+          return failed(gate.message, 'offline')
+        }
+      }
       const result = await saveStateToCloud(offer.remoteRevision, stateToUpload)
       return result
     }
@@ -727,6 +762,10 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         handleFuture(result.version)
         return
       }
+      if (result.kind === 'owner_lost') {
+        await handleOwnerLost(result)
+        return
+      }
       if (result.kind === 'saved') {
         if (userId) {
           armCloudSync(userId, result.revision, local)
@@ -750,13 +789,27 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         }
         return
       }
-      const merged = mergeRemoteWithLocal(local, offer.remoteState)
+      const mergedBase = mergeRemoteWithLocal(local, offer.remoteState)
+      // F6 (provisional hasta F5): si el pomodoro remoto es de otro dispositivo
+      // se conserva ese ?nico active; si no, se mantiene la estrategia de F2.
+      const core = useOwnership.getState()
+      const remoteActive = offer.remoteState.active
+      const remoteOwnedByOther =
+        remoteActive !== null &&
+        core.contract.hasRemoteActive &&
+        core.contract.ownerDeviceId !== null &&
+        core.contract.ownerDeviceId !== core.device.id
+      const merged = remoteOwnedByOther ? { ...mergedBase, active: remoteActive } : mergedBase
       const result = await upload(merged)
       if (run !== carryOn) {
         return
       }
       if (result.kind === 'future') {
         handleFuture(result.version)
+        return
+      }
+      if (result.kind === 'owner_lost') {
+        await handleOwnerLost(result)
         return
       }
       if (result.kind === 'saved') {

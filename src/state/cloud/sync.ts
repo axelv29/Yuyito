@@ -9,6 +9,7 @@ import {
   type SaveResult,
 } from './adopt'
 import { useCloudRead } from './readStatus'
+import { getOwnershipSyncBridge } from './ownershipCore'
 import { canonicalStringify, composeAdoptedState, snapshotPersisted, syncableState } from './state'
 import {
   clearCloudBaseline,
@@ -40,6 +41,21 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null
 let retryAttempt = 0
 let uploading = false
 let syncRun = 0
+let silentLocalChange = false
+
+/**
+ * Aplica un cambio local que no debe generar subida pendiente (por ejemplo,
+ * soltar el active al perder el control o adoptar un snapshot remoto limpio).
+ */
+export function runCloudSilent(fn: () => void): void {
+  const previous = silentLocalChange
+  silentLocalChange = true
+  try {
+    fn()
+  } finally {
+    silentLocalChange = previous
+  }
+}
 
 function clearDebounceTimer(): void {
   if (debounceTimer !== null) {
@@ -92,6 +108,9 @@ function localSyncJson(state: PersistedV10): string {
 }
 
 function handleStoreChange(state: ReturnType<typeof useStore.getState>): void {
+  if (silentLocalChange) {
+    return
+  }
   const base = getCloudBaseline()
   if (!base.userId) {
     return
@@ -188,6 +207,33 @@ async function flushPending(): Promise<void> {
 
   const run = syncRun
   const userId = base.userId
+
+  // F6: antes de subir un pomodoro activo, reclamar el contrato con CAS.
+  const bridge = getOwnershipSyncBridge()
+  if (bridge && pending.state.active !== null) {
+    let verdict
+    try {
+      verdict = await bridge.beforeActiveSave(pending.state)
+    } catch {
+      verdict = { action: 'proceed' as const }
+    }
+    if (run !== syncRun || getCloudBaseline().userId !== userId) {
+      return
+    }
+    if (verdict.action === 'abort') {
+      if (verdict.clearPending) {
+        clearPendingWrite()
+      }
+      setCloudSyncStatus(verdict.status, verdict.message)
+      return
+    }
+    if (verdict.action === 'retry') {
+      setCloudSyncStatus('offline', verdict.message)
+      scheduleRetry()
+      return
+    }
+  }
+
   uploading = true
   clearTimers()
   setCloudSyncStatus('syncing', null)
@@ -205,9 +251,27 @@ async function flushPending(): Promise<void> {
   }
   uploading = false
 
+  if (result.kind === 'owner_lost') {
+    let message = 'El pomodoro sigui? en otro dispositivo.'
+    if (bridge) {
+      try {
+        message = await bridge.onOwnerLost(result.payload)
+      } catch {
+        // El aviso genérico alcanza; el estado local ya se soltó.
+      }
+    }
+    clearPendingWrite()
+    setCloudSyncStatus('error', message)
+    return
+  }
+
   if (result.kind === 'saved') {
     retryAttempt = 0
     setCloudBaseline(userId, result.revision, pending.state)
+    if (bridge) {
+      // Late o libera el contrato sin bloquear el indicador de subida.
+      void bridge.afterSave(pending.state).catch(() => {})
+    }
     const uploadedJson = localSyncJson(pending.state)
     const snapshot = localSnapshot()
     if (localSyncJson(snapshot) !== uploadedJson) {
@@ -255,6 +319,14 @@ async function flushPending(): Promise<void> {
   if (result.reason === 'offline' || result.reason === 'generic') {
     scheduleRetry()
   }
+}
+
+/** Fuerza un intento inmediato de subir lo pendiente (F6 tras reclamar control). */
+export async function flushCloudPending(userId: string): Promise<void> {
+  if (getCloudBaseline().userId !== userId) {
+    return
+  }
+  await flushPending()
 }
 
 /** Reanuda una escritura pendiente guardada en una sesión anterior (F4). */

@@ -1,6 +1,7 @@
 import type { User } from '@supabase/supabase-js'
 import { create } from 'zustand'
 import { getSupabase, hasCloudConfig } from './client'
+import { initOwnership, refreshOwnershipNow, stopOwnership } from './ownership'
 import { resetCloudRead, startCloudRead, useCloudRead } from './read'
 import { startCloudSync } from './sync'
 
@@ -147,7 +148,7 @@ export function accountRowErrorMessage(error: unknown): string {
   const message = errorText(error).toLowerCase()
 
   if (message.includes('could not find the function') || message.includes('schema cache')) {
-    return 'Falta aplicar la migración SQL en Supabase (supabase/migrations/0001_cloud_foundation.sql).'
+    return 'Falta aplicar alguna migración SQL en Supabase (supabase/migrations/0001_cloud_foundation.sql y 0002_pomodoro_owner.sql).'
   }
 
   return authErrorMessage(error)
@@ -205,6 +206,7 @@ async function prepareUserRow(userId: string): Promise<void> {
 function applySession(user: User | null): void {
   if (!user) {
     currentUserId = null
+    stopOwnership()
     resetCloudRead()
     useCloudAuth.setState((state) => ({
       status: 'signed-out',
@@ -232,7 +234,12 @@ function applySession(user: User | null): void {
       }
       startCloudSync(account.id)
       void prepareUserRow(account.id)
-      void startCloudRead(account.id)
+      initOwnership(account.id)
+      void startCloudRead(account.id).then(() => {
+        if (currentUserId === account.id) {
+          void refreshOwnershipNow()
+        }
+      })
     }, 0)
   }
 }
@@ -366,6 +373,7 @@ export const useCloudAuth = create<CloudAuthState>((set) => ({
     }
 
     currentUserId = null
+    stopOwnership()
     resetCloudRead()
     set({
       busy: false,

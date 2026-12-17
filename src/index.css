@@ -4774,6 +4774,23 @@
   }
 }
 
+/* Modo lectura del pomodoro ajeno (F6, §9.4): el dueño es otro dispositivo. */
+.ownership-readonly {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.65rem 0.75rem;
+  border: var(--border-hairline) solid var(--card-border-color);
+  border-radius: var(--radius-control);
+  background-color: var(--palette-cream);
+  color: var(--card-fg);
+}
+
+.ownership-readonly .btn {
+  align-self: flex-start;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

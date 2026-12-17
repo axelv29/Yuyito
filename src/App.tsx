@@ -12,6 +12,8 @@ import { ForestSwitcher } from '@/components/ForestSwitcher'
 import { GardenCanvas } from '@/components/GardenCanvas'
 import { HistoryPanel } from '@/components/HistoryPanel'
 import { NotificationNotice } from '@/components/NotificationNotice'
+import { OwnershipNotice } from '@/components/OwnershipNotice'
+import { PomodoroOwnerCard } from '@/components/PomodoroOwnerCard'
 import { SessionCard } from '@/components/SessionCard'
 import { SessionCreateDialog } from '@/components/SessionCreateDialog'
 import { SessionDetailCard } from '@/components/SessionDetailCard'
@@ -38,6 +40,8 @@ import {
 import { buildHistory } from '@/logic/history'
 import { useStore } from '@/state/store'
 import { useCloudAuth } from '@/state/cloud/auth'
+import { showDecisionPrompt } from '@/state/cloud/ownership'
+import { isLocalStartBlocked } from '@/state/cloud/ownershipCore'
 import { useCloudRead } from '@/state/cloud/read'
 import { speciesForFocusMin } from '@/config/species'
 import { describeForestCountdown } from '@/logic/forest'
@@ -231,7 +235,20 @@ function App() {
     [selectForest],
   )
 
+  // F6: con un pomodoro de otro dispositivo vivo no se inicia ni continúa
+  // nada: se vuelve a mostrar la tarjeta de decisión y no se abre el diálogo.
+  const guardRemoteStart = useCallback(() => {
+    if (!isLocalStartBlocked(useStore.getState().active)) {
+      return false
+    }
+    showDecisionPrompt()
+    return true
+  }, [])
+
   const openSessionFlow = useCallback(() => {
+    if (guardRemoteStart()) {
+      return
+    }
     if (!activeForest) {
       setPendingSessionAfterForest(true)
       setForestDialogOpen(true)
@@ -240,16 +257,19 @@ function App() {
 
     setSelectedKey(null)
     setSessionDialogOpen(true)
-  }, [activeForest])
+  }, [activeForest, guardRemoteStart])
 
   const openSessionDialog = useCallback(() => {
+    if (guardRemoteStart()) {
+      return
+    }
     if (pendingPlan) {
       setConfirmRequest({ mode: 'newSession', id: pendingPlan.id })
       return
     }
 
     openSessionFlow()
-  }, [openSessionFlow, pendingPlan])
+  }, [guardRemoteStart, openSessionFlow, pendingPlan])
 
   const closeSessionDialog = useCallback(() => setSessionDialogOpen(false), [])
 
@@ -277,20 +297,26 @@ function App() {
 
   const handleStartSession = useCallback(
     (input: NewSessionInput) => {
+      if (guardRemoteStart()) {
+        return
+      }
       requestNotificationIfNeeded()
       startSession(input, Date.now())
       setSelectedKey(null)
       setView('garden')
     },
-    [requestNotificationIfNeeded, startSession],
+    [guardRemoteStart, requestNotificationIfNeeded, startSession],
   )
 
   const handleContinueSession = useCallback(() => {
+    if (guardRemoteStart()) {
+      return
+    }
     requestNotificationIfNeeded()
     continuePlan(Date.now())
     setSelectedKey(null)
     setView('garden')
-  }, [continuePlan, requestNotificationIfNeeded])
+  }, [continuePlan, guardRemoteStart, requestNotificationIfNeeded])
 
   const confirmNewSession = useCallback(() => {
     setConfirmRequest(null)
@@ -550,6 +576,7 @@ function App() {
 
       <StorageNotice />
       <CloudNotice />
+      <OwnershipNotice />
       <PreCloudBackupNotice />
       {notificationHint && (
         <NotificationNotice
@@ -688,6 +715,7 @@ function App() {
         />
       )}
       <CloudAdoptDialog />
+      <PomodoroOwnerCard now={now} />
     </div>
   )
 }
