@@ -4,6 +4,8 @@
 
 Cada bloque de enfoque se convierte en un árbol: nace cuando empezás, crece mientras trabajás y queda marchito si lo abandonás. Sin cuentas, sin servidores y sin distracciones: tu bosque vive en tu navegador.
 
+**Probalo en [yuyito-uy.vercel.app](https://yuyito-uy.vercel.app/).**
+
 ![React](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8-646cff?logo=vite&logoColor=white)

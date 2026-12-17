@@ -157,6 +157,14 @@ Dirección de dependencias: `config` no importa nada; `logic` importa `config` y
 - No agregar dependencias sin consultarlo.
 - No implementar funciones fuera del alcance acordado (`scope-v0.1.md` y `scope-v2.md`).
 
+### SEO
+
+- La URL canónica es `https://yuyito-uy.vercel.app/`. Vive en cinco lugares que se cambian juntos si algún día hay dominio propio: `canonical`, `og:url`, `og:image`, `twitter:image` y el JSON-LD de `index.html`, más `public/robots.txt` y `public/sitemap.xml`. Después de cambiarla, volver a enviar el sitemap en Search Console.
+- `index.html` es la única superficie que lee el buscador: la pradera es canvas, así que el `title`, la `description`, el JSON-LD `WebApplication` y el bloque `<noscript>` son todo el texto indexable. El `<noscript>` no se vacía: nombra la app y explica las cuatro especies y el guardado local.
+- El `h1` real de la app es el del encabezado (`app-title`); no agregar títulos ocultos para posicionar.
+- `public/og-image.png` (1200×630) es la vista previa al compartir. La ilustración es la pradera real que dibuja `drawGarden` a 2× —con sombras proyectadas y luz por profundidad—, no sprites armados a mano: `scripts/og-garden.html` la dibuja con un bosque de ejemplo y `scripts/og-render.png` guarda esa captura de 960×800. `python scripts/og-image.py` compone la imagen final con el favicon (brote de roble) a la izquierda del nombre, el eslogan debajo y el arte recortado al costado. Pasos completos en la cabecera del script; no se retoca a mano.
+- `robots.txt` deja pasar todo y apunta al sitemap; el sitemap tiene una sola URL, la portada. No hay rutas propias: todo es estado en el navegador, así que no hay más páginas que indexar.
+
 ## Definición de terminado
 
 - Criterios de `scope-v0.1.md` cumplidos.
