@@ -10,6 +10,7 @@ import {
 import { updateDeviceLabel } from '@/state/cloud/ownership'
 import { useOwnership } from '@/state/cloud/ownershipCore'
 import { useCloudSync } from '@/state/cloud/syncCore'
+import { DeleteAccountDialog } from './DeleteAccountDialog'
 import { PencilIcon, TrashIcon } from './icons'
 
 /** Indicador discreto del estado de subida (F4). */
@@ -161,6 +162,7 @@ interface AccountActionProps {
   hint?: string
   disabled?: boolean
   danger?: boolean
+  hasPopup?: boolean
   onClick?: () => void
   children: ReactNode
 }
@@ -171,6 +173,7 @@ function AccountAction({
   hint,
   disabled = false,
   danger = false,
+  hasPopup = false,
   onClick,
   children,
 }: AccountActionProps) {
@@ -180,6 +183,7 @@ function AccountAction({
         type="button"
         className="icon-button account-action__button"
         aria-label={hint ? `${label} (${hint})` : label}
+        aria-haspopup={hasPopup ? 'dialog' : undefined}
         onClick={onClick}
         disabled={disabled}
       >
@@ -228,6 +232,8 @@ export function AccountSection() {
   const dismissError = useCloudAuth((state) => state.dismissError)
   const lastUpload = useCloudSync((state) => state.lastUpload)
   const [now] = useState(() => Date.now())
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deletedNotice, setDeletedNotice] = useState<string | null>(null)
 
   return (
     <section className="flex flex-col gap-2" aria-label="Cuenta">
@@ -253,9 +259,10 @@ export function AccountSection() {
               </AccountAction>
               <AccountAction
                 label="Borrar mi cuenta y mis datos"
-                hint="Próximamente"
                 danger
-                disabled
+                hasPopup
+                onClick={() => setDeleteOpen(true)}
+                disabled={busy}
               >
                 <TrashIcon />
               </AccountAction>
@@ -276,7 +283,13 @@ export function AccountSection() {
         </>
       ) : (
         <>
-          <p className="type-caption type-muted">Se guarda en este dispositivo.</p>
+          <p className="type-caption type-muted">Sin cuenta, todo se guarda en este dispositivo.</p>
+
+          {deletedNotice && (
+            <p className="type-caption delete-account-notice" role="status" aria-live="polite">
+              {deletedNotice}
+            </p>
+          )}
 
           {status === 'disabled' ? (
             <p className="type-micro type-muted">
@@ -287,7 +300,10 @@ export function AccountSection() {
               <button
                 type="button"
                 className="btn btn-secondary btn--sm"
-                onClick={() => void signInWithGoogle()}
+                onClick={() => {
+                  setDeletedNotice(null)
+                  void signInWithGoogle()
+                }}
                 disabled={busy || status === 'loading'}
               >
                 <LogIn />
@@ -314,6 +330,30 @@ export function AccountSection() {
       )}
 
       <DeviceNameRow signedIn={status === 'signed-in'} />
+
+      <p className="type-caption account-privacy">
+        <a
+          className="account-privacy__link"
+          href="/privacidad.html"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Privacidad y datos
+        </a>
+      </p>
+
+      {deleteOpen && (
+        <DeleteAccountDialog
+          email={account?.email}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => {
+            setDeleteOpen(false)
+            setDeletedNotice(
+              'Borramos tu cuenta y tus datos en la nube. El progreso local de este dispositivo quedó guardado.',
+            )
+          }}
+        />
+      )}
     </section>
   )
 }

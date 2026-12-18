@@ -72,6 +72,25 @@ Cada **bosque** representa un objetivo: una materia, un semestre, un examen. Ade
 - Doble clic en un árbol o una celda para ver la sesión a la que pertenece.
 - Tarjeta del temporizador que se puede ocultar y queda como botón flotante.
 
+**Cuenta opcional (v0.2)**
+
+- **Entrar con Google** desde Ajustes → Cuenta para sincronizar el progreso entre dispositivos; sin cuenta, la app funciona igual y todo queda en el navegador.
+- Estado de subida, última subida confirmada y nombre del dispositivo editable en Ajustes → Cuenta.
+- Borrar la cuenta y todos los datos en la nube desde Ajustes → Cuenta (no borra la cuenta de Google ni el progreso local de este dispositivo).
+- [Privacidad y datos](https://yuyito-uy.vercel.app/privacidad.html): qué se guarda, dónde, para qué y cómo exportarlo o borrarlo.
+
+## Modos de uso
+
+| | Modo local (por defecto) | Modo cuenta (opcional) |
+| --- | --- | --- |
+| Cómo se activa | No hace falta configurar nada | Botón **Entrar con Google** en Ajustes → Cuenta, con Supabase configurado |
+| Dónde viven los datos | `localStorage` de este navegador (`yuyito`, `yuyito.device`, `yuyito.sync`) | En este navegador **y** en Supabase (`user_state`, `user_state_backup` y `devices`; solo el usuario puede acceder a sus filas) |
+| Uso sin red | La app sigue funcionando; los cambios se guardan localmente | Los cambios se guardan localmente y se suben al reconectar |
+| Cerrar sesión | No aplica | El progreso local queda en este dispositivo; la copia en la nube no se borra |
+| Borrar todo | Borrar los datos del sitio en el navegador | Papelera en Ajustes → Cuenta: borra la cuenta de Supabase y sus datos en la nube; después, borrar los datos del sitio si también se quiere el progreso local |
+
+No hay analítica, publicidad ni rastreadores. El detalle de qué se guarda y cómo exportarlo hoy (copiar `yuyito` desde DevTools) está en [`public/privacidad.html`](./public/privacidad.html).
+
 ## 🚀 Empezar
 
 Requisitos: Node.js LTS (probado con Node 24) y npm.
@@ -93,7 +112,7 @@ En Windows, si PowerShell bloquea `npm.ps1`, usá `npm.cmd` (`npm.cmd install`, 
 | `npm run test:watch` | Vitest en modo watch |
 | `npm run format` | Prettier |
 
-El build es estático: se publica en Vercel con el preset de Vite (build `npm run build`, salida `dist`). Sin variables de entorno la app funciona en modo local igual que la v0.1; para habilitar la cuenta en la nube (v0.2) se configuran `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` siguiendo [`docs/cloud-setup.md`](./docs/cloud-setup.md).
+El build es estático: se publica en Vercel con el preset de Vite (build `npm run build`, salida `dist`). Sin variables de entorno la app funciona en modo local igual que la v0.1; para habilitar la cuenta en la nube (v0.2) se configuran `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`, se aplican las migraciones SQL y se despliega la Edge Function `delete-account` (`npx supabase functions deploy delete-account`), todo paso a paso en [`docs/cloud-setup.md`](./docs/cloud-setup.md). La clave de servicio de Supabase vive solo en los secretos de esa función, nunca en Vercel, en `.env.local` ni en el repo.
 
 ## 🛠️ Stack y arquitectura
 
@@ -110,12 +129,12 @@ La regla que ordena el proyecto es simple: la lógica no sabe dibujar y el dibuj
 
 ```
 docs/          plan, contexto, alcance, tema, recuperación y roadmap v0.2
-supabase/      migraciones SQL de la nube (v0.2)
-public/        sprites, tilesets y favicon
+public/        sprites, tilesets, favicon, og-image, robots, sitemap y privacidad.html
+supabase/      migraciones SQL y Edge Function delete-account (v0.2)
 src/
   config/      grilla, duraciones, especies, umbrales y límites
   state/       tipos, store, persistencia y migraciones
-    cloud/     cliente de Supabase y sesión de cuenta (v0.2)
+    cloud/     cliente de Supabase, sesión, sincronización, borrado de cuenta y metadata de fusión (v0.2)
   logic/       timer, crecimiento, sesiones, estadísticas, racha y dibujo lógico
   render/      isometría, atlas, luz, orientación y dibujo del canvas
   styles/      tokens del tema visual
@@ -134,8 +153,9 @@ src/
 | [`docs/theming.md`](./docs/theming.md) | Paleta, tipografías, tarjetas y botones. |
 | [`docs/context.md`](./docs/context.md) | Reglas para trabajar en el repositorio. |
 | [`docs/roadmap-v0.2.md`](./docs/roadmap-v0.2.md) | Alcance, decisiones y orden de implementación de la v0.2. |
-| [`docs/cloud-setup.md`](./docs/cloud-setup.md) | Pasos manuales para Supabase, Google Cloud y Vercel (cuenta en la nube). |
+| [`docs/cloud-setup.md`](./docs/cloud-setup.md) | Pasos manuales para Supabase, Google Cloud, Vercel y la Edge Function de borrado de cuenta. |
 | [`docs/recovery.md`](./docs/recovery.md) | Cómo recuperar un guardado dañado. |
+| [`public/privacidad.html`](./public/privacidad.html) | Texto de privacidad y datos que se publica en `/privacidad.html`. |
 | [`LICENSES.md`](./LICENSES.md) | Licencias de fuentes y arte. |
 | [`public/sprites/README.md`](./public/sprites/README.md) | Formato de los atlas de sprites. |
 

@@ -831,6 +831,41 @@
     opacity: 0.72;
   }
 
+  /* Enlace a la página estática de privacidad y aviso tras borrar la cuenta (F8). */
+  .account-privacy {
+    margin-top: 0.1rem;
+  }
+
+  .account-privacy__link {
+    color: var(--color-primary);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    border-radius: 0.2rem;
+  }
+
+  .account-privacy__link:hover {
+    color: var(--color-ink);
+  }
+
+  .delete-account-list {
+    margin: 0.75rem 0 0;
+    padding-left: 1.15rem;
+    list-style: disc;
+    color: var(--color-muted);
+    font-size: var(--type-caption-size);
+    line-height: 1.45;
+  }
+
+  .delete-account-list li + li {
+    margin-top: 0.35rem;
+  }
+
+  .delete-account-notice {
+    color: var(--color-primary);
+    font-weight: 600;
+  }
+
   /* Selector de vistas (Bosque / Estadísticas). */
   .view-switch {
     display: flex;

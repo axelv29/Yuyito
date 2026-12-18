@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacidad y datos — Yuyito</title>
+    <meta
+      name="description"
+      content="Qué datos guarda Yuyito en el navegador y en la nube, para qué se usan, cómo exportarlos y cómo borrar tu cuenta."
+    />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="canonical" href="https://yuyito-uy.vercel.app/privacidad.html" />
+    <meta name="theme-color" content="#edede9" />
+    <script>
+      ;(() => {
+        try {
+          const raw = localStorage.getItem('yuyito')
+          const parsed = raw ? JSON.parse(raw) : null
+          const mode = parsed?.state?.display?.themeMode
+          const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+          const theme =
+            mode === 'night' || (mode === 'system' && systemDark)
+              ? 'night'
+              : mode === 'day' || mode === 'system'
+                ? 'day'
+                : null
+          if (theme) {
+            document.documentElement.dataset.theme = theme
+          }
+        } catch {
+          // Sin preferencia guardada se sigue el tema del sistema.
+        }
+      })()
+    </script>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #edede9;
+        --card: #fafaf5;
+        --card-border: rgba(32, 63, 59, 0.09);
+        --ink: #203f3b;
+        --muted: #67795c;
+        --primary: #3a684f;
+        --soft: rgba(32, 63, 59, 0.06);
+        --code-bg: #f0f1e6;
+        --code-fg: #274c3c;
+        --shadow: 0 1px 2px rgba(32, 63, 59, 0.05), 0 12px 26px -20px rgba(32, 63, 59, 0.5);
+      }
+
+      :root[data-theme='night'] {
+        color-scheme: dark;
+        --bg: #141c24;
+        --card: #1d2833;
+        --card-border: rgba(255, 255, 255, 0.08);
+        --ink: #e8edf3;
+        --muted: #95a6b8;
+        --primary: #7ab0ff;
+        --soft: rgba(255, 255, 255, 0.06);
+        --code-bg: #22303d;
+        --code-fg: #b9d6ff;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.24), 0 14px 30px -18px rgba(0, 0, 0, 0.55);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme]) {
+          color-scheme: dark;
+          --bg: #141c24;
+          --card: #1d2833;
+          --card-border: rgba(255, 255, 255, 0.08);
+          --ink: #e8edf3;
+          --muted: #95a6b8;
+          --primary: #7ab0ff;
+          --soft: rgba(255, 255, 255, 0.06);
+          --code-bg: #22303d;
+          --code-fg: #b9d6ff;
+          --shadow: 0 1px 2px rgba(0, 0, 0, 0.24), 0 14px 30px -18px rgba(0, 0, 0, 0.55);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        background-color: var(--bg);
+      }
+
+      body {
+        margin: 0;
+        min-width: 320px;
+        background-color: var(--bg);
+        color: var(--ink);
+        font-family: 'Nunito', 'Segoe UI', system-ui, sans-serif;
+        font-size: 1rem;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: var(--primary);
+        text-underline-offset: 0.15em;
+        border-radius: 0.25rem;
+      }
+
+      a:focus-visible {
+        outline: 3px solid var(--primary);
+        outline-offset: 2px;
+      }
+
+      .page {
+        max-width: 46rem;
+        margin: 0 auto;
+        padding: 2rem 1.25rem 4rem;
+      }
+
+      .topbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-bottom: 1.75rem;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.55rem;
+        color: var(--ink);
+        font-weight: 800;
+        text-decoration: none;
+      }
+
+      .brand img {
+        width: 1.5rem;
+        height: 1.5rem;
+        border-radius: 0.35rem;
+      }
+
+      .back-link {
+        font-size: 0.875rem;
+        font-weight: 700;
+        text-decoration: none;
+        padding: 0.35rem 0.75rem;
+        border-radius: 999px;
+        background-color: var(--soft);
+      }
+
+      .back-link:hover {
+        text-decoration: underline;
+      }
+
+      h1 {
+        margin: 0 0 0.5rem;
+        font-size: clamp(1.75rem, 5vw, 2.25rem);
+        line-height: 1.15;
+        letter-spacing: -0.01em;
+      }
+
+      .lead {
+        margin: 0 0 0.75rem;
+        color: var(--muted);
+        font-size: 1.02rem;
+      }
+
+      .updated {
+        margin: 0 0 1.75rem;
+        color: var(--muted);
+        font-size: 0.8125rem;
+        font-weight: 600;
+      }
+
+      .card {
+        margin-top: 1rem;
+        padding: 1.25rem 1.35rem;
+        border: 1px solid var(--card-border);
+        border-radius: 16px;
+        background-color: var(--card);
+        box-shadow: var(--shadow);
+      }
+
+      .card h2 {
+        margin: 0 0 0.6rem;
+        font-size: 1.15rem;
+        line-height: 1.25;
+      }
+
+      .card h3 {
+        margin: 1.1rem 0 0.4rem;
+        font-size: 1rem;
+        line-height: 1.3;
+      }
+
+      .card p {
+        margin: 0.5rem 0 0;
+      }
+
+      .card p:first-of-type {
+        margin-top: 0;
+      }
+
+      .summary {
+        border-left: 4px solid var(--primary);
+      }
+
+      ul {
+        margin: 0.5rem 0 0;
+        padding-left: 1.25rem;
+      }
+
+      li + li {
+        margin-top: 0.4rem;
+      }
+
+      li::marker {
+        color: var(--primary);
+      }
+
+      .key-list {
+        list-style: none;
+        padding-left: 0;
+        margin-top: 0.65rem;
+      }
+
+      .key-list > li {
+        margin-top: 0;
+        padding: 0.65rem 0.75rem;
+        border: 1px solid var(--card-border);
+        border-radius: 12px;
+        background-color: var(--soft);
+      }
+
+      .key-list > li + li {
+        margin-top: 0.5rem;
+      }
+
+      .key-list strong {
+        display: block;
+        margin-bottom: 0.15rem;
+      }
+
+      code {
+        padding: 0.08rem 0.32rem;
+        border-radius: 0.35rem;
+        background-color: var(--code-bg);
+        color: var(--code-fg);
+        font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+        font-size: 0.82em;
+        overflow-wrap: anywhere;
+      }
+
+      .muted {
+        color: var(--muted);
+      }
+
+      .steps {
+        margin-top: 0.5rem;
+      }
+
+      footer {
+        margin-top: 2rem;
+        color: var(--muted);
+        font-size: 0.8125rem;
+        text-align: center;
+      }
+
+      footer a {
+        font-weight: 700;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          scroll-behavior: auto !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <div class="topbar">
+        <a class="brand" href="/">
+          <img src="/favicon.png" alt="" />
+          Yuyito
+        </a>
+        <a class="back-link" href="/">Volver a la app</a>
+      </div>
+
+      <header>
+        <h1>Privacidad y datos</h1>
+        <p class="lead">
+          Yuyito funciona sin cuenta y sin conexión: en ese modo, todo tu progreso se guarda en este
+          dispositivo. La cuenta con Google es opcional y suma la sincronización en la nube. Acá
+          explicamos con claridad qué se guarda en cada caso, dónde, para qué y cómo borrarlo.
+        </p>
+        <p class="updated">Última actualización: 18 de diciembre de 2026</p>
+      </header>
+
+      <section class="card summary" aria-label="En resumen">
+        <h2>En resumen</h2>
+        <ul>
+          <li>
+            <strong>Sin cuenta:</strong> tu bosque, tus sesiones y tus ajustes viven únicamente en
+            el almacenamiento local de este navegador. No se envía tu progreso a ningún servidor.
+          </li>
+          <li>
+            <strong>Con cuenta (opcional):</strong> entrás con Google y tus datos también se
+            sincronizan en Supabase para usarlos en otros dispositivos.
+          </li>
+          <li>
+            <strong>Sin rastreo:</strong> Yuyito no usa analítica, publicidad ni rastreadores, y no
+            vende ni cede tus datos a terceros.
+          </li>
+          <li>
+            <strong>Borrar:</strong> podés cerrar sesión cuando quieras (el progreso local queda) o
+            borrar tu cuenta y todos tus datos en la nube desde Ajustes → Cuenta.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="local">
+        <h2 id="local">Qué se guarda en este dispositivo</h2>
+        <p>
+          Yuyito usa <code>localStorage</code> de tu navegador. Esos datos quedan en este
+          dispositivo y este navegador; otro dispositivo o navegador tiene su propia copia. Si
+          borrás los datos de navegación del sitio, se eliminan.
+        </p>
+        <ul class="key-list">
+          <li>
+            <strong><code>yuyito</code></strong>
+            Tu progreso completo: bosques (nombre, descripción, tamaño, fecha de fin y metas),
+            árboles y su etapa, sesiones e historial, planes y objetivos, el pomodoro o descanso en
+            curso, el bosque y la serie activos, los ajustes de alarma y automático, las
+            preferencias de pantalla (tema, tarjetas ocultas, contador) y si ya se mostró el aviso
+            diario de racha. La racha en sí se calcula a partir de tus sesiones.
+          </li>
+          <li>
+            <strong><code>yuyito.device</code></strong>
+            Un identificador aleatorio del dispositivo y su nombre visible (por ejemplo, «Chrome en
+            Windows» o el nombre que elijas). Sirve para distinguir dispositivos al sincronizar y
+            para saber cuál tiene el pomodoro en curso.
+          </li>
+          <li>
+            <strong><code>yuyito.sync</code></strong>
+            Metadatos de la fusión entre dispositivos: marcas de tiempo de los últimos cambios y
+            lápidas de bosques borrados (se conservan 90 días). No contiene tu progreso, solo cuándo
+            cambió cada cosa.
+          </li>
+          <li>
+            <strong><code>yuyito.pending</code></strong>
+            Si un cambio no se pudo subir (por ejemplo, sin conexión), guarda una copia del último
+            estado pendiente y el identificador de la cuenta a la que corresponde.
+          </li>
+          <li>
+            <strong><code>yuyito.cloud-owner</code></strong>
+            El identificador de la cuenta dueña de los datos locales, para no mezclar cuentas si
+            entrás con otra cuenta de Google en el mismo navegador.
+          </li>
+          <li>
+            <strong><code>yuyito.last-sync</code></strong>
+            El identificador de la cuenta y la hora local de la última subida confirmada, para
+            mostrar «Última subida» en Ajustes.
+          </li>
+          <li>
+            <strong><code>yuyito.pre-cloud-&lt;fecha&gt;</code></strong>
+            Una copia local de tu progreso tomada antes de la primera escritura en la nube, por si
+            querés volver atrás. Se puede descartar desde la app y no se borra al borrar la cuenta.
+          </li>
+          <li>
+            <strong><code>yuyito.auth</code></strong>
+            Solo si entrás con una cuenta: la sesión de inicio de sesión (identificador y tokens)
+            que administra Supabase Auth para mantenerte conectado. Se elimina al cerrar sesión.
+          </li>
+          <li>
+            <strong><code>yuyito.broken</code></strong>
+            Solo si el guardado local estaba dañado: una copia del contenido original para poder
+            recuperarlo a mano antes de que la app reescriba el guardado sano o lo reinicie.
+          </li>
+        </ul>
+        <p class="muted">
+          Los permisos de notificaciones del navegador se guardan en el propio navegador, no en
+          Supabase. La alarma suena con Web Audio y no envía datos a ningún lado.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="nube">
+        <h2 id="nube">Qué se guarda en la nube si usás una cuenta</h2>
+        <p>
+          La cuenta es opcional y usa Supabase (base de datos y autenticación) con el inicio de
+          sesión de Google. Los datos se guardan en el proyecto de Supabase del responsable de
+          Yuyito. Cada cuenta solo puede leer y escribir sus propias filas gracias a las políticas
+          de seguridad por fila (RLS).
+        </p>
+
+        <h3>Inicio de sesión</h3>
+        <p>
+          Al entrar con Google, Supabase Auth recibe de Google tu correo electrónico, tu nombre y la
+          URL de tu avatar, además de un identificador de usuario. Yuyito muestra esos datos en
+          Ajustes → Cuenta. No pedimos acceso a Gmail ni a otros datos de Google. La cuenta de
+          Google se rige por su propia política de privacidad.
+        </p>
+
+        <h3>Progreso y dispositivos</h3>
+        <ul>
+          <li>
+            <strong><code>public.user_state</code>:</strong> una fila por cuenta con tu documento de
+            progreso: bosques, árboles, sesiones, planes y objetivos, pomodoro en curso, bosque y
+            serie activos, y ajustes. También guarda la versión del formato, la revisión, la fecha
+            de la última escritura, qué dispositivo la escribió, el contrato del pomodoro en curso
+            (qué dispositivo es dueño y cuándo latió por última vez) y los metadatos de fusión
+            (marcas de tiempo y lápidas de bosques borrados, que se conservan 90 días). Las
+            preferencias de pantalla (tema, tarjetas ocultas, contador) y el aviso de racha ya
+            mostrado hoy no viajan a la nube: quedan solo en cada dispositivo.
+          </li>
+          <li>
+            <strong><code>public.user_state_backup</code>:</strong> las últimas 5 copias del
+            progreso anterior a cada subida, para poder recuperar una versión previa.
+          </li>
+          <li>
+            <strong><code>public.devices</code>:</strong> el identificador de cada dispositivo que
+            entró a la cuenta, su nombre visible (editable en Ajustes) y la fecha de su último
+            registro o latido. Sirve para identificar qué dispositivo tiene el pomodoro en curso y
+            mostrar su nombre; la hora de «Última subida» se guarda en este navegador, no en esta
+            tabla.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="para-que">
+        <h2 id="para-que">Para qué se usan los datos</h2>
+        <ul>
+          <li>
+            <strong>En el dispositivo:</strong> para que la app funcione, recuerde tu bosque y tus
+            ajustes, y pueda seguir funcionando sin conexión o sin cuenta.
+          </li>
+          <li>
+            <strong>En la nube, solo con cuenta:</strong> para sincronizar tu progreso entre
+            dispositivos, recuperar una versión anterior si hace falta, registrar tus dispositivos y
+            coordinar que haya un solo pomodoro activo a la vez.
+          </li>
+          <li>
+            <strong>Nada más:</strong> no hay analítica ni estadísticas de uso, publicidad,
+            rastreadores de terceros, perfiles ni venta de datos. Yuyito no incluye scripts
+            externos: solo su propio código y las fuentes tipográficas empaquetadas con la app. El
+            sitio se aloja en Vercel y, si usás cuenta, se apoya en Supabase y en Google para el
+            inicio de sesión.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="exportar">
+        <h2 id="exportar">Cómo exportar o recuperar tus datos</h2>
+        <p>
+          Todavía no hay un botón de exportar o importar en la interfaz (está previsto para más
+          adelante). Mientras tanto podés copiar tu progreso a mano desde el navegador:
+        </p>
+        <ol class="steps">
+          <li>
+            Abrí Yuyito y entra a las herramientas de desarrollo (F12 o clic derecho →
+            Inspeccionar).
+          </li>
+          <li>
+            Andá a la pestaña <strong>Application (Aplicación)</strong> →
+            <strong>Local Storage</strong> → la dirección de Yuyito.
+          </li>
+          <li>
+            Seleccioná la clave <code>yuyito</code> y copiá todo su valor (es un JSON). Guardalo en
+            un archivo o nota segura: es tu respaldo local.
+          </li>
+          <li>
+            Para recuperarlo, pegá ese valor de nuevo en la clave <code>yuyito</code> y recargá la
+            app. También podés guardar las copias <code>yuyito.pre-cloud-&lt;fecha&gt;</code> si
+            existen.
+          </li>
+        </ol>
+        <p class="muted">
+          Antes de hacer pruebas con la cuenta o de borrar algo, copiá el valor de
+          <code>yuyito</code>: es la forma más simple de respaldar tu bosque hoy.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="borrar">
+        <h2 id="borrar">Cómo borrar tu cuenta y tus datos</h2>
+        <h3>Borrar la cuenta desde la app</h3>
+        <ol class="steps">
+          <li>Abrí Ajustes generales (la tuerca del temporizador) → <strong>Cuenta</strong>.</li>
+          <li>
+            Apretá el ícono de la papelera (<strong>Borrar mi cuenta y mis datos</strong>) y
+            confirmá con <strong>Borrar cuenta</strong>. La acción es irreversible.
+          </li>
+          <li>
+            Se borran tu progreso en la nube, las copias de respaldo de Supabase, los dispositivos
+            registrados y tu usuario de Supabase Auth (no se borra tu cuenta de Google). Después se
+            cierra la sesión en este dispositivo.
+          </li>
+          <li>
+            <strong>Tu progreso local se conserva</strong> en este navegador, junto con la identidad
+            del dispositivo y las copias <code>yuyito.pre-cloud-*</code>. Si también querés
+            borrarlo, eliminá los datos del sitio desde el navegador (por ejemplo, el candado de la
+            barra de direcciones → Datos del sitio → Borrar).
+          </li>
+        </ol>
+        <p>
+          Si el borrado falla por un problema de conexión o porque la función todavía no está
+          desplegada, la app te lo va a decir, no cierra tu sesión ni borra tus datos locales, y
+          podés reintentar.
+        </p>
+
+        <h3>Borrar solo los datos locales</h3>
+        <p>
+          Cerrá sesión si la tenés abierta y borrá los datos del sitio en tu navegador. Eso elimina
+          todo el <code>localStorage</code> de Yuyito en este dispositivo; la copia en la nube de tu
+          cuenta, si existe, no se modifica.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="sesion">
+        <h2 id="sesion">Qué pasa al cerrar sesión</h2>
+        <p>
+          Al cerrar sesión, tu progreso local queda guardado en este dispositivo y tu copia en la
+          nube no se borra. Si tenías cambios sin subir, se conservan pendientes para la próxima vez
+          que entres con la misma cuenta. Podés seguir usando Yuyito sin cuenta con normalidad.
+        </p>
+      </section>
+
+      <footer>
+        <p><a href="/">Volver a Yuyito</a></p>
+      </footer>
+    </main>
+  </body>
+</html>

@@ -1,8 +1,9 @@
 # Configurar la cuenta en la nube (v0.2.0)
 
 Pasos manuales, una sola vez, para que funcione **Entrar con Google** (F1 del
-[`roadmap-v0.2.md`](./roadmap-v0.2.md)) y quede lista la base de datos de §6.
-La app sin estas variables sigue funcionando en modo local igual que antes.
+[`roadmap-v0.2.md`](./roadmap-v0.2.md)), quede lista la base de datos de §6 y
+se pueda **borrar la cuenta** desde la app (F8, sección 6). La app sin estas
+variables sigue funcionando en modo local igual que antes.
 
 Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
 
@@ -190,6 +191,74 @@ Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
 3. Probar el ingreso en `https://yuyito-uy.vercel.app` en una ventana de
    incógnito.
 
+## 6. Edge Function para borrar la cuenta (F8)
+
+El ícono de papelera de Ajustes → Cuenta llama a la Edge Function
+[`delete-account`](../supabase/functions/delete-account/index.ts). El cliente
+solo manda la sesión (JWT) con la clave pública; la función verifica el JWT con
+Supabase Auth, borra las filas del usuario en `public.user_state`,
+`public.user_state_backup` y `public.devices`, y recién entonces borra el
+usuario de Auth. La clave de servicio nunca sale del servidor.
+
+Requisitos: Supabase CLI (con `npx supabase` alcanza) y estar en la carpeta
+`focus-forest/`.
+
+1. Iniciar sesión y vincular el proyecto (una sola vez):
+
+   ```powershell
+   npx supabase login
+   npx supabase link --project-ref <project-ref>
+   ```
+
+   `<project-ref>` es la parte del medio de `https://<project-ref>.supabase.co`.
+
+2. Desplegar la función desde `focus-forest/`:
+
+   ```powershell
+   npx supabase functions deploy delete-account
+   ```
+
+   No hace falta crear `supabase/config.toml`: se despliega con `verify_jwt`
+   activado por defecto y la función además verifica el token a mano con
+   `auth.getUser`. No usar `--no-verify-jwt`.
+
+3. **Secretos.** Supabase inyecta solo `SUPABASE_URL` y las claves de servidor
+   (`SUPABASE_SERVICE_ROLE_KEY` o `SUPABASE_SECRET_KEYS`). La función lee
+   `SUPABASE_SERVICE_ROLE_KEY` y, si no existe, toma la clave por defecto de
+   `SUPABASE_SECRET_KEYS`. Si en tu proyecto no aparece ninguna, cargala como
+   secreto de la función (nunca en `.env.local`, Vercel ni el repo):
+
+   ```powershell
+   npx supabase secrets set SUPABASE_SERVICE_ROLE_KEY=<service_role_o_secret>
+   ```
+
+   Si cambiás secretos o el código de la función, volvé a ejecutar
+   `npx supabase functions deploy delete-account`.
+
+4. **Orígenes permitidos.** La función responde CORS solo a
+   `https://yuyito-uy.vercel.app` y `http://localhost:5173` (los mismos que
+   Google OAuth). Si probás el borrado en una URL de Preview de Vercel, agregala
+   a `ALLOWED_ORIGINS` en `index.ts` y volvé a desplegar; hasta entonces un
+   Preview recibe el error genérico y no borra nada.
+
+5. **Probar con una cuenta de prueba** (no con la cuenta personal):
+
+   - Entrá con Google en `http://localhost:5173` o en producción.
+   - Ajustes → Cuenta → ícono de papelera → **Borrar cuenta**. Debe mostrar
+     «Borrando…» y volver a la card sin sesión con el aviso de confirmación.
+   - En DevTools → Application → Local Storage: desaparecen
+     `yuyito.cloud-owner`, `yuyito.pending`, `yuyito.last-sync` y la sesión de
+     `yuyito.auth`; siguen `yuyito`, `yuyito.device`, `yuyito.sync` y las
+     copias `yuyito.pre-cloud-*`.
+   - En Supabase → **Table Editor**: no quedan filas de ese usuario en
+     `user_state`, `user_state_backup` ni `devices`. En **Authentication →
+     Users**: el usuario ya no está. Tu cuenta de Google sigue existiendo.
+   - Probá un fallo (por ejemplo, sin red): aparece un mensaje en español, la
+     sesión sigue abierta y no se borra ninguna clave local. Al reintentar con
+     red, el borrado se completa.
+   - Si algo falla, revisá los logs en Supabase → **Edge Functions** →
+     `delete-account` → **Logs**.
+
 ## Si algo falla
 
 | Síntoma | Causa probable |
@@ -202,5 +271,8 @@ Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
 | "Cancelaste el ingreso con Google" | Se cerró la ventana de Google o se apretó Cancelar; con la app en Testing, revisar que tu correo esté en Test users |
 | Ajustes dice "La cuenta en la nube no está configurada en este entorno" | Faltan las variables en `.env.local` o no se reinició el servidor / no se redeployó |
 | "No pudimos conectarnos" | Sin internet o el proyecto de Supabase está pausado (el plan gratuito lo pausa tras una semana sin uso; se reactiva desde el dashboard) |
+| "La función de borrado todavía no está desplegada en Supabase…" | Falta desplegar `delete-account` en el proyecto (`npx supabase functions deploy delete-account`) o `VITE_SUPABASE_URL` apunta a otro proyecto |
+| "Tu sesión venció. Volvé a entrar con Google y probá de nuevo." | El JWT venció o no es válido (401). Cerrar sesión, entrar de nuevo con Google y reintentar; verificar que la función esté desplegada en el mismo proyecto que `VITE_SUPABASE_URL` |
+| "No pudimos borrar tu cuenta. Tu sesión y tus datos locales siguen intactos…" | Error 500, 403 o inesperado de la función (revisar los logs de Edge Functions y que exista la clave de servicio; si es un Preview de Vercel, agregarlo a `ALLOWED_ORIGINS`). La sesión y las claves locales no se tocaron; reintentar es seguro porque el borrado es idempotente |
 
 Los logs de Auth están en Supabase → **Authentication → Logs**.
