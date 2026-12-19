@@ -44,37 +44,94 @@ function bearerToken(request: Request): string | null {
   return token && token.length > 0 ? token : null
 }
 
-/**
- * Clave de servicio de la función. Supabase inyecta `SUPABASE_URL` y
- * `SUPABASE_SERVICE_ROLE_KEY`; en proyectos con las claves nuevas también
- * existe `SUPABASE_SECRET_KEYS` (JSON), que se usa como respaldo si falta la
- * variable histórica. Si se configura a mano: `supabase secrets set`.
- */
-function serviceRoleKey(): string | null {
-  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
-  if (legacy) {
-    return legacy
-  }
-  const raw = Deno.env.get('SUPABASE_SECRET_KEYS')?.trim()
-  if (!raw) {
+interface AdminKey {
+  key: string
+  source: 'SUPABASE_SECRET_KEYS' | 'SUPABASE_SERVICE_ROLE_KEY'
+}
+
+function jwtRole(key: string): string | null {
+  const parts = key.split('.')
+  if (parts.length !== 3) {
     return null
+  }
+  try {
+    const payload = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = payload + '='.repeat((4 - (payload.length % 4)) % 4)
+    const decoded = JSON.parse(atob(padded)) as { role?: unknown }
+    return typeof decoded.role === 'string' ? decoded.role : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Las claves nuevas `sb_secret_...` no son JWT: el gateway las reconoce por el
+ * prefijo y las ejecuta como `service_role`. Una JWT legacy solo sirve si su
+ * rol es `service_role`; nunca se usa una publishable/anon para administrar.
+ */
+function isAdminKey(key: string): boolean {
+  if (key.startsWith('sb_publishable_')) {
+    return false
+  }
+  if (key.startsWith('sb_secret_')) {
+    return true
+  }
+  return jwtRole(key) === 'service_role'
+}
+
+function keyHint(key: string): string {
+  return `${key.slice(0, 12)}… (rol ${jwtRole(key) ?? 'desconocido'})`
+}
+
+function secretKeyCandidates(raw: string | undefined): string[] {
+  if (!raw) {
+    return []
   }
   try {
     const parsed: unknown = JSON.parse(raw)
     if (parsed && typeof parsed === 'object') {
       const keys = parsed as Record<string, unknown>
-      const preferred = typeof keys.default === 'string' ? keys.default.trim() : ''
-      if (preferred) {
-        return preferred
+      const ordered: string[] = []
+      if (typeof keys.default === 'string' && keys.default.trim().length > 0) {
+        ordered.push(keys.default.trim())
       }
       for (const value of Object.values(keys)) {
-        if (typeof value === 'string' && value.trim().length > 0) {
-          return value.trim()
+        if (
+          typeof value === 'string' &&
+          value.trim().length > 0 &&
+          !ordered.includes(value.trim())
+        ) {
+          ordered.push(value.trim())
         }
       }
+      return ordered
     }
   } catch {
-    return null
+    return []
+  }
+  return []
+}
+
+/**
+ * Clave de administración de la función. En proyectos con las claves nuevas
+ * Supabase inyecta `SUPABASE_SECRET_KEYS` (JSON con `sb_secret_...`), que es la
+ * que se usa primero; `SUPABASE_SERVICE_ROLE_KEY` queda como respaldo legacy.
+ * Se valida el rol para no caer por error en una clave pública/anon.
+ */
+function serviceRoleKey(): AdminKey | null {
+  const secrets = secretKeyCandidates(Deno.env.get('SUPABASE_SECRET_KEYS')?.trim())
+  for (const candidate of secrets) {
+    if (isAdminKey(candidate)) {
+      return { key: candidate, source: 'SUPABASE_SECRET_KEYS' }
+    }
+    console.error(`delete-account: clave de SUPABASE_SECRET_KEYS ignorada: ${keyHint(candidate)}`)
+  }
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim()
+  if (legacy) {
+    if (isAdminKey(legacy)) {
+      return { key: legacy, source: 'SUPABASE_SERVICE_ROLE_KEY' }
+    }
+    console.error(`delete-account: SUPABASE_SERVICE_ROLE_KEY ignorada: ${keyHint(legacy)}`)
   }
   return null
 }
@@ -105,12 +162,13 @@ Deno.serve(async (request: Request): Promise<Response> => {
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')?.trim()
-  const serviceKey = serviceRoleKey()
-  if (!supabaseUrl || !serviceKey) {
+  const adminKey = serviceRoleKey()
+  if (!supabaseUrl || !adminKey) {
+    console.error('delete-account: falta una clave de administración válida (service_role)')
     return jsonResponse({ ok: false, error: 'server_misconfigured' }, 500, origin)
   }
 
-  const admin = createClient(supabaseUrl, serviceKey, {
+  const admin = createClient(supabaseUrl, adminKey.key, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
 
@@ -126,23 +184,34 @@ Deno.serve(async (request: Request): Promise<Response> => {
   }
 
   try {
+    // Las tres tablas tienen `on delete cascade` hacia auth.users: borrar el
+    // usuario de Auth elimina también sus filas en public. Luego se hace una
+    // limpieza explícita por si acaso; si el rol de servicio no tuviera algún
+    // permiso de tabla, el borrado de Auth ya arrastró todo y no se rompe la
+    // respuesta (se registra el detalle para diagnóstico).
+    const { error: authError } = await admin.auth.admin.deleteUser(userId)
+    if (authError && !isAlreadyDeleted(authError)) {
+      console.error(
+        `delete-account: no se pudo borrar el usuario (clave ${adminKey.source}): ${authError.message}`,
+      )
+      return jsonResponse({ ok: false, error: 'delete_failed' }, 500, origin)
+    }
+
     const tables = ['user_state', 'user_state_backup', 'devices'] as const
     for (const table of tables) {
       const { error } = await admin.from(table).delete().eq('user_id', userId)
       if (error) {
-        console.error(`delete-account: no se pudo limpiar ${table}: ${error.message}`)
-        return jsonResponse({ ok: false, error: 'delete_failed' }, 500, origin)
+        console.error(
+          `delete-account: limpieza posterior de ${table} (clave ${adminKey.source}): ${error.message}${error.code ? ` [${error.code}]` : ''}`,
+        )
       }
     }
 
-    const { error: authError } = await admin.auth.admin.deleteUser(userId)
-    if (authError && !isAlreadyDeleted(authError)) {
-      console.error(`delete-account: no se pudo borrar el usuario: ${authError.message}`)
-      return jsonResponse({ ok: false, error: 'delete_failed' }, 500, origin)
-    }
-
     return jsonResponse({ ok: true }, 200, origin)
-  } catch {
+  } catch (error) {
+    console.error(
+      `delete-account: error inesperado al borrar (clave ${adminKey.source}): ${error instanceof Error ? error.message : String(error)}`,
+    )
     return jsonResponse({ ok: false, error: 'delete_failed' }, 500, origin)
   }
 })

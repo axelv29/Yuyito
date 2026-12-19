@@ -196,9 +196,10 @@ Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
 El ícono de papelera de Ajustes → Cuenta llama a la Edge Function
 [`delete-account`](../supabase/functions/delete-account/index.ts). El cliente
 solo manda la sesión (JWT) con la clave pública; la función verifica el JWT con
-Supabase Auth, borra las filas del usuario en `public.user_state`,
-`public.user_state_backup` y `public.devices`, y recién entonces borra el
-usuario de Auth. La clave de servicio nunca sale del servidor.
+Supabase Auth, borra el usuario de Auth (las tablas `public.user_state`,
+`public.user_state_backup` y `public.devices` tienen `on delete cascade`, así
+que sus filas se eliminan con él) y hace una limpieza explícita posterior. La
+clave de servicio nunca sale del servidor.
 
 Requisitos: Supabase CLI (con `npx supabase` alcanza) y estar en la carpeta
 `focus-forest/`.
@@ -223,9 +224,12 @@ Requisitos: Supabase CLI (con `npx supabase` alcanza) y estar en la carpeta
    `auth.getUser`. No usar `--no-verify-jwt`.
 
 3. **Secretos.** Supabase inyecta solo `SUPABASE_URL` y las claves de servidor
-   (`SUPABASE_SERVICE_ROLE_KEY` o `SUPABASE_SECRET_KEYS`). La función lee
-   `SUPABASE_SERVICE_ROLE_KEY` y, si no existe, toma la clave por defecto de
-   `SUPABASE_SECRET_KEYS`. Si en tu proyecto no aparece ninguna, cargala como
+   (`SUPABASE_SECRET_KEYS` con las claves nuevas `sb_secret_...` o
+   `SUPABASE_SERVICE_ROLE_KEY` legacy). La función usa primero la clave
+   `default` de `SUPABASE_SECRET_KEYS`, valida que sea de administración
+   (prefijo `sb_secret_` o JWT con rol `service_role`) y solo si no existe usa
+   `SUPABASE_SERVICE_ROLE_KEY`; cualquier clave pública/anon se rechaza y se
+   registra el motivo. Si en tu proyecto no aparece ninguna, cargala como
    secreto de la función (nunca en `.env.local`, Vercel ni el repo):
 
    ```powershell
