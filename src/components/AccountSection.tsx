@@ -361,6 +361,15 @@ export function AccountSection() {
           rel="noopener noreferrer"
         >
           Privacidad y datos
+        </a>{' '}
+        ·{' '}
+        <a
+          className="account-privacy__link"
+          href="/terminos.html"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Condiciones del servicio
         </a>
       </p>
 

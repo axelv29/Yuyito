@@ -78,6 +78,7 @@ Cada **bosque** representa un objetivo: una materia, un semestre, un examen. Ade
 - Estado de subida, última subida confirmada y nombre del dispositivo editable en Ajustes → Cuenta.
 - Borrar la cuenta y todos los datos en la nube desde Ajustes → Cuenta (no borra la cuenta de Google ni el progreso local de este dispositivo).
 - [Privacidad y datos](https://yuyito-uy.vercel.app/privacidad.html): qué se guarda, dónde, para qué y cómo exportarlo o borrarlo.
+- [Condiciones del servicio](https://yuyito-uy.vercel.app/terminos.html): cómo usar Yuyito, cuenta opcional, datos, disponibilidad y cierre de cuenta.
 
 ## Modos de uso
 
@@ -89,7 +90,7 @@ Cada **bosque** representa un objetivo: una materia, un semestre, un examen. Ade
 | Cerrar sesión | No aplica | El progreso local queda en este dispositivo; la copia en la nube no se borra |
 | Borrar todo | Borrar los datos del sitio en el navegador | Papelera en Ajustes → Cuenta: borra la cuenta de Supabase y sus datos en la nube; después, borrar los datos del sitio si también se quiere el progreso local |
 
-No hay analítica, publicidad ni rastreadores. El detalle de qué se guarda y cómo exportarlo hoy (copiar `yuyito` desde DevTools) está en [`public/privacidad.html`](./public/privacidad.html).
+No hay analítica, publicidad ni rastreadores. El detalle de qué se guarda y cómo exportarlo hoy (copiar `yuyito` desde DevTools) está en [`public/privacidad.html`](./public/privacidad.html); las reglas de uso están en [`public/terminos.html`](./public/terminos.html).
 
 ## 🚀 Empezar
 
@@ -129,7 +130,7 @@ La regla que ordena el proyecto es simple: la lógica no sabe dibujar y el dibuj
 
 ```
 docs/          plan, contexto, alcance, tema, recuperación y roadmap v0.2
-public/        sprites, tilesets, favicon, og-image, robots, sitemap y privacidad.html
+public/        sprites, tilesets, favicon, og-image, robots, sitemap, privacidad.html y terminos.html
 supabase/      migraciones SQL y Edge Function delete-account (v0.2)
 src/
   config/      grilla, duraciones, especies, umbrales y límites
@@ -156,6 +157,7 @@ src/
 | [`docs/cloud-setup.md`](./docs/cloud-setup.md) | Pasos manuales para Supabase, Google Cloud, Vercel y la Edge Function de borrado de cuenta. |
 | [`docs/recovery.md`](./docs/recovery.md) | Cómo recuperar un guardado dañado. |
 | [`public/privacidad.html`](./public/privacidad.html) | Texto de privacidad y datos que se publica en `/privacidad.html`. |
+| [`public/terminos.html`](./public/terminos.html) | Condiciones del servicio que se publican en `/terminos.html`. |
 | [`LICENSES.md`](./LICENSES.md) | Licencias de fuentes y arte. |
 | [`public/sprites/README.md`](./public/sprites/README.md) | Formato de los atlas de sprites. |
 

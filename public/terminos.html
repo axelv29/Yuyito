@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Condiciones del servicio — Yuyito</title>
+    <meta
+      name="description"
+      content="Condiciones de uso de Yuyito: qué es la app, cómo usarla, cuenta opcional con Google, datos, disponibilidad y cierre de cuenta."
+    />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="canonical" href="https://yuyito-uy.vercel.app/terminos.html" />
+    <meta name="theme-color" content="#edede9" />
+    <script>
+      ;(() => {
+        try {
+          const raw = localStorage.getItem('yuyito')
+          const parsed = raw ? JSON.parse(raw) : null
+          const mode = parsed?.state?.display?.themeMode
+          const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+          const theme =
+            mode === 'night' || (mode === 'system' && systemDark)
+              ? 'night'
+              : mode === 'day' || mode === 'system'
+                ? 'day'
+                : null
+          if (theme) {
+            document.documentElement.dataset.theme = theme
+          }
+        } catch {
+          // Sin preferencia guardada se sigue el tema del sistema.
+        }
+      })()
+    </script>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #edede9;
+        --card: #fafaf5;
+        --card-border: rgba(32, 63, 59, 0.09);
+        --ink: #203f3b;
+        --muted: #67795c;
+        --primary: #3a684f;
+        --soft: rgba(32, 63, 59, 0.06);
+        --code-bg: #f0f1e6;
+        --code-fg: #274c3c;
+        --shadow: 0 1px 2px rgba(32, 63, 59, 0.05), 0 12px 26px -20px rgba(32, 63, 59, 0.5);
+      }
+
+      :root[data-theme='night'] {
+        color-scheme: dark;
+        --bg: #141c24;
+        --card: #1d2833;
+        --card-border: rgba(255, 255, 255, 0.08);
+        --ink: #e8edf3;
+        --muted: #95a6b8;
+        --primary: #7ab0ff;
+        --soft: rgba(255, 255, 255, 0.06);
+        --code-bg: #22303d;
+        --code-fg: #b9d6ff;
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.24), 0 14px 30px -18px rgba(0, 0, 0, 0.55);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme]) {
+          color-scheme: dark;
+          --bg: #141c24;
+          --card: #1d2833;
+          --card-border: rgba(255, 255, 255, 0.08);
+          --ink: #e8edf3;
+          --muted: #95a6b8;
+          --primary: #7ab0ff;
+          --soft: rgba(255, 255, 255, 0.06);
+          --code-bg: #22303d;
+          --code-fg: #b9d6ff;
+          --shadow: 0 1px 2px rgba(0, 0, 0, 0.24), 0 14px 30px -18px rgba(0, 0, 0, 0.55);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        background-color: var(--bg);
+      }
+
+      body {
+        margin: 0;
+        min-width: 320px;
+        background-color: var(--bg);
+        color: var(--ink);
+        font-family: 'Nunito', 'Segoe UI', system-ui, sans-serif;
+        font-size: 1rem;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: var(--primary);
+        text-underline-offset: 0.15em;
+        border-radius: 0.25rem;
+      }
+
+      a:focus-visible {
+        outline: 3px solid var(--primary);
+        outline-offset: 2px;
+      }
+
+      .page {
+        max-width: 46rem;
+        margin: 0 auto;
+        padding: 2rem 1.25rem 4rem;
+      }
+
+      .topbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-bottom: 1.75rem;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.55rem;
+        color: var(--ink);
+        font-weight: 800;
+        text-decoration: none;
+      }
+
+      .brand img {
+        width: 1.5rem;
+        height: 1.5rem;
+        border-radius: 0.35rem;
+      }
+
+      .back-link {
+        font-size: 0.875rem;
+        font-weight: 700;
+        text-decoration: none;
+        padding: 0.35rem 0.75rem;
+        border-radius: 999px;
+        background-color: var(--soft);
+      }
+
+      .back-link:hover {
+        text-decoration: underline;
+      }
+
+      h1 {
+        margin: 0 0 0.5rem;
+        font-size: clamp(1.75rem, 5vw, 2.25rem);
+        line-height: 1.15;
+        letter-spacing: -0.01em;
+      }
+
+      .lead {
+        margin: 0 0 0.75rem;
+        color: var(--muted);
+        font-size: 1.02rem;
+      }
+
+      .updated {
+        margin: 0 0 1.75rem;
+        color: var(--muted);
+        font-size: 0.8125rem;
+        font-weight: 600;
+      }
+
+      .card {
+        margin-top: 1rem;
+        padding: 1.25rem 1.35rem;
+        border: 1px solid var(--card-border);
+        border-radius: 16px;
+        background-color: var(--card);
+        box-shadow: var(--shadow);
+      }
+
+      .card h2 {
+        margin: 0 0 0.6rem;
+        font-size: 1.15rem;
+        line-height: 1.25;
+      }
+
+      .card h3 {
+        margin: 1.1rem 0 0.4rem;
+        font-size: 1rem;
+        line-height: 1.3;
+      }
+
+      .card p {
+        margin: 0.5rem 0 0;
+      }
+
+      .card p:first-of-type {
+        margin-top: 0;
+      }
+
+      .summary {
+        border-left: 4px solid var(--primary);
+      }
+
+      ul {
+        margin: 0.5rem 0 0;
+        padding-left: 1.25rem;
+      }
+
+      li + li {
+        margin-top: 0.4rem;
+      }
+
+      li::marker {
+        color: var(--primary);
+      }
+
+      code {
+        padding: 0.08rem 0.32rem;
+        border-radius: 0.35rem;
+        background-color: var(--code-bg);
+        color: var(--code-fg);
+        font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+        font-size: 0.82em;
+        overflow-wrap: anywhere;
+      }
+
+      .muted {
+        color: var(--muted);
+      }
+
+      footer {
+        margin-top: 2rem;
+        color: var(--muted);
+        font-size: 0.8125rem;
+        text-align: center;
+      }
+
+      footer a {
+        font-weight: 700;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          scroll-behavior: auto !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <div class="topbar">
+        <a class="brand" href="/">
+          <img src="/favicon.png" alt="" />
+          Yuyito
+        </a>
+        <a class="back-link" href="/">Volver a la app</a>
+      </div>
+
+      <header>
+        <h1>Condiciones del servicio</h1>
+        <p class="lead">
+          Estas condiciones explican con claridad cómo podés usar Yuyito, qué podés esperar del
+          servicio y cómo se tratan tus datos. Al usar la app aceptás lo que se describe acá.
+        </p>
+        <p class="updated">Última actualización: 19 de diciembre de 2026</p>
+      </header>
+
+      <section class="card summary" aria-label="En resumen">
+        <h2>En resumen</h2>
+        <ul>
+          <li>
+            <strong>Yuyito es una herramienta de enfoque:</strong> te ayuda a organizar bloques de
+            trabajo con un temporizador tipo pomodoro y un bosque que crece con tu constancia.
+          </li>
+          <li>
+            <strong>Sin cuenta funciona igual:</strong> todo tu progreso se guarda en este
+            navegador y no hace falta registrarse ni estar conectado.
+          </li>
+          <li>
+            <strong>La cuenta con Google es opcional:</strong> sirve para sincronizar tu progreso
+            entre dispositivos y coordinar que haya un solo pomodoro activo a la vez.
+          </li>
+          <li>
+            <strong>Tus datos son tuyos:</strong> podés cerrar sesión cuando quieras o borrar tu
+            cuenta y tus datos en la nube desde Ajustes → Cuenta.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="uso">
+        <h2 id="uso">Qué es Yuyito y cómo usarla</h2>
+        <p>
+          Yuyito es una aplicación web de enfoque con pomodoro y descansos configurables. Cada
+          bloque de trabajo hace crecer un árbol y los bosques representan tus objetivos personales.
+          Es una herramienta de productividad: no es un servicio de salud, no da consejos médicos ni
+          laborales y no garantiza resultados de estudio o trabajo.
+        </p>
+        <p>
+          Sos responsable de cómo usás la app y de organizar tus tiempos. Yuyito no reemplaza tus
+          obligaciones académicas, laborales ni personales.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="aceptable">
+        <h2 id="aceptable">Uso aceptable</h2>
+        <p>Podés usar Yuyito para uso personal y para lo que te sirva, siempre que no:</p>
+        <ul>
+          <li>Intentar acceder a cuentas, datos o dispositivos de otras personas.</li>
+          <li>
+            Interferir con el funcionamiento del servicio, saturarlo con tráfico automatizado o
+            intentar vulnerar sus medidas de seguridad.
+          </li>
+          <li>Usar la app para actividades ilegales o para infringir derechos de terceros.</li>
+          <li>
+            Copiar o redistribuir la app, sus ilustraciones o su identidad visual haciéndolas pasar
+            por propias.
+          </li>
+        </ul>
+        <p>
+          Si incumplís estas reglas, podemos limitar o suspender el acceso a la cuenta en la nube
+          para proteger el servicio y a las demás personas.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="cuenta">
+        <h2 id="cuenta">Cuenta con Google</h2>
+        <p>
+          Podés usar Yuyito sin cuenta. Si decidís entrar con Google, usá una cuenta de la que seas
+          titular y mantené tus credenciales bajo tu control. La autenticación la administra
+          Supabase Auth y el inicio de sesión se rige también por las condiciones de Google.
+        </p>
+        <p>
+          En Ajustes → Cuenta podés cerrar sesión en cualquier momento. Cerrar sesión no borra el
+          progreso guardado en este navegador. Para eliminar tu cuenta y los datos asociados en la
+          nube, usá la opción de borrar cuenta desde la app.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="datos">
+        <h2 id="datos">Datos y sincronización</h2>
+        <p>
+          El detalle de qué datos se guardan, dónde y para qué está en
+          <a href="/privacidad.html">Privacidad y datos</a>. En resumen:
+        </p>
+        <ul>
+          <li>
+            Sin cuenta, tu progreso vive solo en el <code>localStorage</code> de este navegador. Si
+            borrás los datos del sitio o cambiás de dispositivo sin cuenta, ese progreso no se
+            recupera.
+          </li>
+          <li>
+            Con cuenta, tu progreso se sincroniza en Supabase y se conservan las últimas 5 copias
+            anteriores a cada subida en la nube. La nube tiene un tope de 4 MB por documento; si tus
+            datos lo superan, la app te avisa y conserva tus datos locales sin subirlos.
+          </li>
+          <li>
+            La sincronización no es un servicio de respaldo garantizado: puede fallar por falta de
+            conexión, mantenimiento o límites del servicio. Para pruebas importantes, guardá una
+            copia manual de tu progreso como se explica en Privacidad y datos.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" aria-labelledby="propiedad">
+        <h2 id="propiedad">Propiedad de tus datos</h2>
+        <p>
+          Tus bosques, sesiones, notas y ajustes son tuyos. No reclamamos propiedad sobre tu
+          contenido. Solo lo almacenamos y procesamos para prestar el servicio de sincronización y
+          recuperación que elegiste usar con tu cuenta.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="disponibilidad">
+        <h2 id="disponibilidad">Disponibilidad y garantías</h2>
+        <p>
+          Yuyito es un proyecto gratuito que se ofrece «tal cual» y según disponibilidad. Hacemos lo
+          posible por que funcione bien y por no perder datos, pero no garantizamos que el servicio
+          esté libre de interrupciones, errores o pérdidas, ni que la nube esté disponible de forma
+          permanente. Por ejemplo, el plan gratuito de Supabase puede pausarse tras un tiempo sin
+          uso.
+        </p>
+        <p>
+          El modo sin cuenta y sin conexión está diseñado para seguir funcionando aunque la nube no
+          esté disponible, pero depende del navegador y de este dispositivo.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="responsabilidad">
+        <h2 id="responsabilidad">Limitación de responsabilidad</h2>
+        <p>
+          En la medida permitida por la ley aplicable, no somos responsables por daños indirectos o
+          incidentales, ni por la pérdida de progreso causada por borrar los datos del navegador,
+          cambiar de dispositivo, no tener una copia, interrupciones de internet o fallas de los
+          servicios de terceros que usa la app (Vercel, Supabase y Google).
+        </p>
+        <p>
+          Nada de estas condiciones excluye responsabilidades que la ley no permita excluir.
+        </p>
+      </section>
+
+      <section class="card" aria-labelledby="cambios">
+        <h2 id="cambios">Cambios en estas condiciones</h2>
+        <p>
+          Podemos actualizar estas condiciones cuando cambie la app o el servicio. Si el cambio es
+          importante, lo vamos a reflejar en esta página con una fecha de actualización nueva. Si
+          seguís usando Yuyito después de los cambios, se entiende que aceptás la versión vigente.
+        </p>
+        <p class="muted">
+          Si alguna cláusula no se aplica en tu jurisdicción, el resto de las condiciones sigue
+          vigente. Estas condiciones se interpretan según la legislación que corresponda en tu lugar
+          de residencia.
+        </p>
+      </section>
+
+      <footer>
+        <p>
+          <a href="/">Volver a Yuyito</a> · <a href="/privacidad.html">Privacidad y datos</a>
+        </p>
+      </footer>
+    </main>
+  </body>
+</html>
