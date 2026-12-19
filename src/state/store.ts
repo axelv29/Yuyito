@@ -67,6 +67,7 @@ import {
   STORAGE_KEY,
 } from './persist'
 import { isActiveRemoteControlled, isLocalStartBlocked, useOwnership } from './cloud/ownershipCore'
+import { claimCloseLock, releaseCloseLock } from './cloud/tabSync'
 import {
   recordForestArchived,
   recordForestCreated,
@@ -278,6 +279,58 @@ function reservePlantingCells(
   return { cells, replacedTreeIds }
 }
 
+function readSharedState(): Partial<PersistedV10> | null {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return null
+    }
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) {
+      return null
+    }
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) {
+      return null
+    }
+    const state = (parsed as { state?: unknown }).state
+    if (typeof state !== 'object' || state === null) {
+      return null
+    }
+    return state as Partial<PersistedV10>
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Si otra pestaña ya guardó el registro de este pomodoro (F9). El registro de
+ * sesión tiene `id = active.id`; los árboles en crecimiento pueden compartir
+ * `sessionId` desde que empieza el bloque, así que no sirven para detectarlo.
+ */
+function storedSessionClosed(sessionId: string): boolean {
+  const state = readSharedState()
+  if (!state || !Array.isArray(state.sessions)) {
+    return false
+  }
+  return state.sessions.some(
+    (item) => item && typeof item === 'object' && (item as { id?: unknown }).id === sessionId,
+  )
+}
+
+/** Si el guardado compartido ya cerró o reemplazó el `active` de esta sesión. */
+function storedActiveMovedOn(sessionId: string): boolean {
+  const state = readSharedState()
+  if (!state || !Object.prototype.hasOwnProperty.call(state, 'active')) {
+    return false
+  }
+  const active = state.active as { id?: unknown } | null | undefined
+  return !active || typeof active !== 'object' || active.id !== sessionId
+}
+
+function activeAlreadyClosed(state: Pick<StoreState, 'sessions'>, sessionId: string): boolean {
+  return state.sessions.some((item) => item.id === sessionId)
+}
+
 export const useStore = create<StoreState>()(
   persist(
     (set, get) => {
@@ -383,7 +436,37 @@ export const useStore = create<StoreState>()(
         return true
       }
 
+      const adoptClosedFromStorage = (sessionId: string) => {
+        // Primero se relee el guardado compartido: no se debe pisar con un set
+        // local el estado que acaba de escribir la otra pestaña.
+        void Promise.resolve(useStore.persist.rehydrate()).then(() => {
+          const live = get()
+          if (!live.sessions.some((item) => item.id === sessionId)) {
+            return
+          }
+          set({
+            ...(live.active?.id === sessionId ? { active: null } : {}),
+            pendingBreak: true,
+            notice: { kind: 'info', text: 'El pomodoro ya se cerró en otra pestaña.' },
+          })
+        })
+      }
+
       const completeFocus = (active: ActiveSession, now: number) => {
+        // F9: cierre idempotente. Si la sesión ya quedó registrada (por una
+        // reconciliación repetida o por otra pestaña), no se planta ni se
+        // anota dos veces.
+        const beforeClose = get()
+        if (activeAlreadyClosed(beforeClose, active.id)) {
+          if (beforeClose.active?.id === active.id) {
+            set({ active: null, pendingBreak: true })
+          }
+          return
+        }
+        if (storedSessionClosed(active.id)) {
+          adoptClosedFromStorage(active.id)
+          return
+        }
         if (!active.cell || !active.forestId) {
           set({
             active: null,
@@ -1477,25 +1560,54 @@ export const useStore = create<StoreState>()(
             return
           }
 
-          if (active.kind === 'break') {
-            const shouldContinue = get().pendingOpenContinue
-            set({
-              active: null,
-              pendingBreak: false,
-              notice: shouldContinue
-                ? null
-                : {
-                    kind: 'info',
-                    text: 'Descanso terminado. Cuando quieras, otro pomodoro.',
-                  },
-            })
-            if (shouldContinue) {
-              get().continueOpenPlan(now)
-            }
+          // F9: una sola pestaña cierra este bloque. La otra espera y relee el
+          // guardado compartido cuando la líder termine.
+          if (!claimCloseLock(active.id)) {
             return
           }
+          try {
+            const current = get().active
+            if (!current || current.id !== active.id) {
+              return
+            }
+            if (active.kind === 'break') {
+              if (storedActiveMovedOn(active.id)) {
+                void useStore.persist.rehydrate()
+                return
+              }
+              const shouldContinue = get().pendingOpenContinue
+              set({
+                active: null,
+                pendingBreak: false,
+                notice: shouldContinue
+                  ? null
+                  : {
+                      kind: 'info',
+                      text: 'Descanso terminado. Cuando quieras, otro pomodoro.',
+                    },
+              })
+              if (shouldContinue) {
+                get().continueOpenPlan(now)
+              }
+              return
+            }
 
-          completeFocus(active, now)
+            if (activeAlreadyClosed(get(), active.id)) {
+              set({
+                active: null,
+                pendingBreak: true,
+                notice: { kind: 'info', text: 'El pomodoro ya se cerró en otra pestaña.' },
+              })
+              return
+            }
+            if (storedSessionClosed(active.id)) {
+              adoptClosedFromStorage(active.id)
+              return
+            }
+            completeFocus(active, now)
+          } finally {
+            releaseCloseLock(active.id)
+          }
         },
 
         dismissNotice: () => set({ notice: null }),

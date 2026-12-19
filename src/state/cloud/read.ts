@@ -26,6 +26,7 @@ import {
   armCloudSync,
   clearCloudBaseline,
   getCloudBaseline,
+  isBrowserOffline,
   readPendingWrite,
   setCloudBaselineRaw,
   setCloudSyncStatus,
@@ -389,6 +390,18 @@ export async function startCloudRead(userId: string): Promise<void> {
 
   clearCloudBaseline()
   setCloudSyncStatus('idle', null)
+
+  // F9: sin red al iniciar se abre con lo local y se sincroniza después; no
+  // tiene sentido dejar la primera lectura esperando un timeout.
+  if (isBrowserOffline()) {
+    useCloudRead.setState({
+      phase: 'error',
+      writesBlocked: false,
+      notice: { kind: 'read-failed' },
+    })
+    return
+  }
+
   useCloudRead.setState({ phase: 'reading', writesBlocked: false, notice: null })
 
   const fail = () => {

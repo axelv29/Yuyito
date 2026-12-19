@@ -293,7 +293,7 @@
           dispositivo. La cuenta con Google es opcional y suma la sincronización en la nube. Acá
           explicamos con claridad qué se guarda en cada caso, dónde, para qué y cómo borrarlo.
         </p>
-        <p class="updated">Última actualización: 18 de diciembre de 2026</p>
+        <p class="updated">Última actualización: 19 de diciembre de 2026</p>
       </header>
 
       <section class="card summary" aria-label="En resumen">
@@ -375,6 +375,16 @@
             <strong><code>yuyito.broken</code></strong>
             Solo si el guardado local estaba dañado: una copia del contenido original para poder
             recuperarlo a mano antes de que la app reescriba el guardado sano o lo reinicie.
+          </li>
+          <li>
+            <strong><code>yuyito.tab-leader</code></strong>
+            Solo mientras hay una sesión iniciada y varias pestañas abiertas: indica cuál pestaña
+            coordina la subida a la nube (se renueva cada pocos segundos y vence sola).
+          </li>
+          <li>
+            <strong><code>yuyito.close-lock</code></strong>
+            Solo mientras vence un pomodoro o descanso: evita que dos pestañas cierren el mismo
+            bloque a la vez y plantar o registrar dos veces. Se borra al terminar el cierre.
           </li>
         </ul>
         <p class="muted">

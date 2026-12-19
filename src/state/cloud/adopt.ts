@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { getSupabase } from './client'
+import { CLOUD_DOCUMENT_LIMIT_BYTES, cloudDocumentBytes, tooLargeMessage } from './size'
 import { contractFromPayload, type ContractPayload } from './contract'
 import { ensureDeviceIdentity } from './device'
 import { getOwnershipSyncBridge, useOwnership } from './ownershipCore'
@@ -31,6 +32,7 @@ import {
   type RemoteReadResult,
 } from './state'
 import { currentLocalSyncData, emptyLocalSyncData, writeLocalSyncMeta } from './syncMeta'
+import { broadcastTabMessage } from './tabSync'
 import { PERSIST_VERSION, STORAGE_KEY } from '@/state/persist'
 import { useStore, type Notice } from '@/state/store'
 import type { PersistedV10 } from '@/state/types'
@@ -388,10 +390,6 @@ const BACKUP_ERROR =
 export const CONFLICT_MESSAGE =
   'Alguien más cambió tus datos en la nube mientras subíamos. Revisá las opciones y elegí de nuevo; tus datos locales siguen intactos.'
 
-function formatMegabytes(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`
-}
-
 type SaveFailure = Extract<SaveResult, { kind: 'failed' }>
 
 function failed(message: string, reason: SaveFailureReason): SaveFailure {
@@ -439,6 +437,11 @@ export async function saveStateToCloud(
     return failed(GENERIC_ERROR, 'generic')
   }
   const payload = snapshotPersisted(state)
+  const estimatedBytes = cloudDocumentBytes(payload)
+  // F9: si ya se pasa del tope, no se gasta una ida a la red ni se reintenta.
+  if (estimatedBytes > CLOUD_DOCUMENT_LIMIT_BYTES) {
+    return failed(tooLargeMessage(estimatedBytes), 'too_large')
+  }
   const entityMeta = normalizeEntityMeta(syncData?.entityMeta)
   const tombstones = normalizeTombstones(syncData?.tombstones)
   let expected = initialRevision
@@ -516,12 +519,10 @@ export async function saveStateToCloud(
         return { kind: 'future', version }
       }
       case 'too_large': {
-        const bytes = typeof data.bytes === 'number' ? data.bytes : 0
-        const limit = typeof data.limit === 'number' ? data.limit : 4 * 1024 * 1024
-        return failed(
-          `Tus datos ocupan ${formatMegabytes(bytes)} y la nube admite hasta ${formatMegabytes(limit)}. No se subió nada; este dispositivo conserva tus datos.`,
-          'too_large',
-        )
+        const bytes = typeof data.bytes === 'number' && data.bytes > 0 ? data.bytes : estimatedBytes
+        const limit =
+          typeof data.limit === 'number' && data.limit > 0 ? data.limit : CLOUD_DOCUMENT_LIMIT_BYTES
+        return failed(tooLargeMessage(bytes, limit), 'too_large')
       }
       case 'missing':
         expected = null
@@ -782,6 +783,15 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
       writeLocalSyncMeta(emptyLocalSyncData())
       applyLocalState(fresh, now)
       markOwner()
+      if (userId && offer.remoteRevision !== null) {
+        broadcastTabMessage({
+          type: 'uploaded',
+          userId,
+          revision: offer.remoteRevision,
+          state: fresh,
+          forceSync: true,
+        })
+      }
       finishOffer(run)
       return
     }
@@ -800,8 +810,18 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         entityMeta: normalizeEntityMeta(offer.remoteEntityMeta),
         tombstones: normalizeTombstones(offer.remoteTombstones),
       })
-      applyLocalState(composeAdoptedState(offer.remoteState, local), now)
+      const remoteAdopted = composeAdoptedState(offer.remoteState, local)
+      applyLocalState(remoteAdopted, now)
       markOwner()
+      if (userId && offer.remoteRevision !== null) {
+        broadcastTabMessage({
+          type: 'uploaded',
+          userId,
+          revision: offer.remoteRevision,
+          state: remoteAdopted,
+          forceSync: true,
+        })
+      }
       finishOffer(run)
       return
     }
@@ -823,6 +843,13 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         if (userId) {
           recordCloudUpload(userId)
           armCloudSync(userId, result.revision, local)
+          broadcastTabMessage({
+            type: 'uploaded',
+            userId,
+            revision: result.revision,
+            state: local,
+            forceSync: true,
+          })
         }
         markOwner()
         finishOffer(run)
@@ -894,6 +921,15 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         })
         applyLocalState(merged, now, mergeNotice)
         markOwner()
+        if (userId) {
+          broadcastTabMessage({
+            type: 'uploaded',
+            userId,
+            revision: result.revision,
+            state: merged,
+            forceSync: true,
+          })
+        }
         finishOffer(run)
         return
       }

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { canonicalStringify, snapshotPersisted, syncableState } from './state'
+import { cloudDocumentBytes } from './size'
 import { isPersistedState } from '@/state/persist'
 import type { PersistedV10 } from '@/state/types'
 
@@ -16,10 +17,12 @@ export interface CloudSyncState {
   status: CloudSyncStatus
   message: string | null
   lastUpload: LastUploadRecord | null
+  /** Tamaño estimado del último documento sincronizable (F9). */
+  documentBytes: number
 }
 
 export function initialCloudSyncState(): CloudSyncState {
-  return { status: 'idle', message: null, lastUpload: null }
+  return { status: 'idle', message: null, lastUpload: null, documentBytes: 0 }
 }
 
 export const useCloudSync = create<CloudSyncState>(() => initialCloudSyncState())
@@ -270,6 +273,9 @@ export function isBrowserOffline(): boolean {
 export function armCloudSync(userId: string, revision: number | null, state: PersistedV10): void {
   setCloudBaseline(userId, revision, state)
   clearPendingWrite()
-  useCloudSync.setState({ lastUpload: readLastUploadForUser(userId) })
+  useCloudSync.setState({
+    lastUpload: readLastUploadForUser(userId),
+    documentBytes: cloudDocumentBytes(state),
+  })
   setCloudSyncStatus(isBrowserOffline() ? 'offline' : 'saved', null)
 }

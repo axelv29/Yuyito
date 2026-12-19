@@ -395,6 +395,43 @@ describe('clasificación de dueño', () => {
     )
     expect(useOwnership.getState().contract.fresh).toBe(false)
   })
+
+  it('un desfase grande del reloj local no marca vencido a un dueño ajeno', () => {
+    useOwnership.setState({ remoteActive: null })
+    // El latido es "viejo" según el reloj local (una hora atrás), pero la fila
+    // no trae hora del servidor: se asume fresco para no pisar al dueño.
+    applyRowOwnership(
+      { active_owner: OTHER, active_heartbeat_at: new Date(NOW - 60 * 60_000).toISOString() },
+      makeActive(),
+      NOW,
+    )
+    expect(useOwnership.getState().contract.fresh).toBe(true)
+    expect(useOwnership.getState().contract.remoteActiveId).toBe('focus-1')
+
+    // Con hora del servidor en la fila se compara contra ella, no contra el
+    // reloj local (aunque el reloj local esté una hora adelantado).
+    applyRowOwnership(
+      {
+        active_owner: OTHER,
+        active_heartbeat_at: new Date(NOW - 5_000).toISOString(),
+        server_now_ms: NOW,
+      },
+      makeActive(),
+      NOW + 60 * 60_000,
+    )
+    expect(useOwnership.getState().contract.fresh).toBe(true)
+
+    applyRowOwnership(
+      {
+        active_owner: OTHER,
+        active_heartbeat_at: new Date(NOW - 60 * 60_000).toISOString(),
+        server_now_ms: NOW,
+      },
+      makeActive(),
+      NOW,
+    )
+    expect(useOwnership.getState().contract.fresh).toBe(false)
+  })
 })
 
 describe('latido y contrato', () => {

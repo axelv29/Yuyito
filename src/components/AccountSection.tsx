@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { LogIn, LogOut } from 'lucide-react'
 import { SYNC_STATUS_LABELS, lastUploadText } from '@/state/cloud/accountPanel'
+import { cloudSizeNotice } from '@/state/cloud/size'
 import { initialsFor, useCloudAuth, type CloudAccount } from '@/state/cloud/auth'
 import {
   DEVICE_LABEL_MAX_LENGTH,
@@ -12,6 +13,25 @@ import { useOwnership } from '@/state/cloud/ownershipCore'
 import { useCloudSync } from '@/state/cloud/syncCore'
 import { DeleteAccountDialog } from './DeleteAccountDialog'
 import { PencilIcon, TrashIcon } from './icons'
+
+/** Aviso preventivo y de tope de tamaño del documento en la nube (F9). */
+function CloudSizeNotice() {
+  const documentBytes = useCloudSync((state) => state.documentBytes)
+  const notice = cloudSizeNotice(documentBytes)
+  if (!notice) {
+    return null
+  }
+  const exceeded = notice.level === 'exceeded'
+  return (
+    <p
+      className={exceeded ? 'type-caption account-error' : 'type-caption type-muted'}
+      role={exceeded ? 'alert' : 'status'}
+      aria-live="polite"
+    >
+      {notice.text}
+    </p>
+  )
+}
 
 /** Indicador discreto del estado de subida (F4). */
 function CloudSyncIndicator() {
@@ -274,6 +294,8 @@ export function AccountSection() {
           <p className="type-caption type-muted account-last-upload">
             {lastUploadText(lastUpload, account.id, now)}
           </p>
+
+          <CloudSizeNotice />
 
           {rowState === 'error' && rowError && (
             <p className="type-caption account-error" role="alert">

@@ -10,8 +10,10 @@ import {
 } from './adopt'
 import { useCloudRead } from './readStatus'
 import { getOwnershipSyncBridge } from './ownershipCore'
+import { cloudDocumentBytes } from './size'
 import { canonicalStringify, composeAdoptedState, snapshotPersisted, syncableState } from './state'
 import { currentLocalSyncData, writeMergedLocalSyncMeta } from './syncMeta'
+import { broadcastTabMessage, initTabSync, isTabLeader, stopTabSync } from './tabSync'
 import {
   clearCloudBaseline,
   clearPendingWrite,
@@ -27,6 +29,7 @@ import {
   writePendingWrite,
   type CloudBaseline,
 } from './syncCore'
+import { isPersistedState, PERSIST_VERSION, STORAGE_KEY } from '@/state/persist'
 import { useStore } from '@/state/store'
 import type { PersistedV10 } from '@/state/types'
 
@@ -45,6 +48,7 @@ let retryAttempt = 0
 let uploading = false
 let syncRun = 0
 let silentLocalChange = false
+let applyingSharedState = false
 
 /**
  * Aplica un cambio local que no debe generar subida pendiente (por ejemplo,
@@ -110,8 +114,174 @@ function localSyncJson(state: PersistedV10): string {
   return canonicalStringify(syncableState(state))
 }
 
+function updateDocumentBytes(state: PersistedV10 = localSnapshot()): void {
+  const bytes = cloudDocumentBytes(state)
+  if (useCloudSync.getState().documentBytes !== bytes) {
+    useCloudSync.setState({ documentBytes: bytes })
+  }
+}
+
+/**
+ * Última versión persistida en `localStorage` (la comparten todas las
+ * pestañas del navegador). Si no se puede leer, cae al estado en memoria.
+ */
+function sharedLocalSnapshot(): PersistedV10 {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return localSnapshot()
+    }
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) {
+      return localSnapshot()
+    }
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null) {
+      return localSnapshot()
+    }
+    const envelope = parsed as { state?: unknown; version?: unknown }
+    if (envelope.version !== PERSIST_VERSION) {
+      return localSnapshot()
+    }
+    if (!isPersistedState(envelope.state)) {
+      return localSnapshot()
+    }
+    return snapshotPersisted(envelope.state)
+  } catch {
+    return localSnapshot()
+  }
+}
+
+/**
+ * Relee el guardado compartido cuando otra pestaña cambia algo. Se hace en
+ * silencio: la pestaña que originó el cambio ya dejó su escritura pendiente.
+ */
+function adoptSharedLocalState(): void {
+  if (applyingSharedState) {
+    return
+  }
+  applyingSharedState = true
+  let result: Promise<void> | void
+  try {
+    result = useStore.persist.rehydrate()
+  } catch {
+    applyingSharedState = false
+    return
+  }
+  void Promise.resolve(result).then(
+    () => {
+      applyingSharedState = false
+      updateDocumentBytes()
+    },
+    () => {
+      applyingSharedState = false
+    },
+  )
+}
+
+function applySyncedStateSilently(state: PersistedV10): void {
+  const current = snapshotPersisted(useStore.getState())
+  if (canonicalStringify(current) === canonicalStringify(state)) {
+    return
+  }
+  const live = useStore.getState()
+  runCloudSilent(() => {
+    useStore.setState({
+      ...snapshotPersisted(state),
+      pendingBreak: live.pendingBreak,
+      pendingOpenContinue: live.pendingOpenContinue,
+      notice: live.notice,
+    })
+  })
+}
+
+function handleTabUploaded(message: {
+  userId: string
+  revision: number
+  state: PersistedV10
+  forceSync?: boolean
+}): void {
+  if (activeUserId !== message.userId) {
+    return
+  }
+  const base = getCloudBaseline()
+  if (base.userId !== null && base.userId !== message.userId) {
+    return
+  }
+  if (useCloudRead.getState().writesBlocked) {
+    return
+  }
+  if (!message.forceSync && base.revision !== null && message.revision <= base.revision) {
+    return
+  }
+
+  if (message.forceSync) {
+    // Resolución de un conflicto o adopción explícita: la líder ya decidió el
+    // estado común, así que las seguidoras lo adoptan aunque su copia local
+    // fuera distinta.
+    setCloudBaseline(message.userId, message.revision, message.state)
+    applySyncedStateSilently(message.state)
+    clearPendingWrite()
+    useCloudSync.setState({
+      lastUpload: readLastUploadForUser(message.userId),
+      documentBytes: cloudDocumentBytes(message.state),
+    })
+    setCloudSyncStatus(isBrowserOffline() ? 'offline' : 'saved', null)
+    return
+  }
+
+  const uploadedJson = localSyncJson(message.state)
+  const latest = sharedLocalSnapshot()
+  setCloudBaseline(message.userId, message.revision, message.state)
+  useCloudSync.setState({ lastUpload: readLastUploadForUser(message.userId) })
+  if (localSyncJson(latest) !== uploadedJson) {
+    // Otra pestaña cambió algo mientras la líder subía: queda pendiente sobre
+    // la revisión nueva y se pide otra subida.
+    writePendingWrite(message.userId, latest, message.revision)
+    updateDocumentBytes(latest)
+    if (isBrowserOffline()) {
+      setCloudSyncStatus('offline', null)
+    } else {
+      setCloudSyncStatus('syncing', null)
+      scheduleDebounce()
+    }
+    return
+  }
+
+  applySyncedStateSilently(message.state)
+  const pending = readPendingWrite()
+  if (
+    pending &&
+    pending.userId === message.userId &&
+    localSyncJson(pending.state) !== uploadedJson
+  ) {
+    writePendingWrite(message.userId, pending.state, message.revision)
+    updateDocumentBytes(pending.state)
+    if (isBrowserOffline()) {
+      setCloudSyncStatus('offline', null)
+    } else {
+      setCloudSyncStatus('syncing', null)
+      scheduleDebounce()
+    }
+    return
+  }
+  clearPendingWrite()
+  updateDocumentBytes(message.state)
+  setCloudSyncStatus(isBrowserOffline() ? 'offline' : 'saved', null)
+}
+
+function handleTabConflict(userId: string): void {
+  if (activeUserId !== userId) {
+    return
+  }
+  clearTimers()
+  clearPendingWrite()
+  clearCloudBaseline()
+  setCloudSyncStatus('conflict', CONFLICT_MESSAGE)
+}
+
 function handleStoreChange(state: ReturnType<typeof useStore.getState>): void {
-  if (silentLocalChange) {
+  updateDocumentBytes(snapshotPersisted(state))
+  if (silentLocalChange || applyingSharedState) {
     return
   }
   const base = getCloudBaseline()
@@ -131,6 +301,7 @@ function handleStoreChange(state: ReturnType<typeof useStore.getState>): void {
   }
 
   writePendingWrite(base.userId, snapshot, base.revision)
+  broadcastTabMessage({ type: 'local-change' })
   if (isBrowserOffline()) {
     clearDebounceTimer()
     setCloudSyncStatus('offline', null)
@@ -177,6 +348,13 @@ function reofferAfterConflict(
     })
     useStore.getState().reconcile(Date.now())
     setCloudSyncStatus('saved', null)
+    broadcastTabMessage({
+      type: 'uploaded',
+      userId,
+      revision: result.revision,
+      state: plan.state,
+      forceSync: true,
+    })
     return
   }
   if (plan.markOwner) {
@@ -188,11 +366,23 @@ function reofferAfterConflict(
   )
   setCloudBaseline(userId, result.revision, result.state)
   setCloudSyncStatus('saved', null)
+  broadcastTabMessage({
+    type: 'uploaded',
+    userId,
+    revision: result.revision,
+    state: result.state,
+    forceSync: true,
+  })
 }
 
 async function flushPending(): Promise<void> {
   const base = getCloudBaseline()
   if (!base.userId || uploading) {
+    return
+  }
+  if (!isTabLeader()) {
+    // Una sola pestaña sube: la seguidora le pide a la líder que lo haga.
+    broadcastTabMessage({ type: 'pending', userId: base.userId })
     return
   }
   const pending = readPendingWrite()
@@ -266,7 +456,7 @@ async function flushPending(): Promise<void> {
   uploading = false
 
   if (result.kind === 'owner_lost') {
-    let message = 'El pomodoro sigui? en otro dispositivo.'
+    let message = 'El pomodoro siguió en otro dispositivo.'
     if (bridge) {
       try {
         message = await bridge.onOwnerLost(result.payload)
@@ -287,10 +477,30 @@ async function flushPending(): Promise<void> {
       // Late o libera el contrato sin bloquear el indicador de subida.
       void bridge.afterSave(pending.state).catch(() => {})
     }
+    broadcastTabMessage({
+      type: 'uploaded',
+      userId,
+      revision: result.revision,
+      state: pending.state,
+    })
     const uploadedJson = localSyncJson(pending.state)
-    const snapshot = localSnapshot()
-    if (localSyncJson(snapshot) !== uploadedJson) {
-      writePendingWrite(userId, snapshot, result.revision)
+    // Se mira el guardado compartido: otra pestaña pudo cambiar mientras la
+    // líder esperaba la respuesta.
+    const latest = sharedLocalSnapshot()
+    const latestPending = readPendingWrite()
+    let newer: PersistedV10 | null = null
+    if (localSyncJson(latest) !== uploadedJson) {
+      newer = latest
+    } else if (
+      latestPending &&
+      latestPending.userId === userId &&
+      localSyncJson(latestPending.state) !== uploadedJson
+    ) {
+      newer = latestPending.state
+    }
+    if (newer) {
+      writePendingWrite(userId, newer, result.revision)
+      updateDocumentBytes(newer)
       if (isBrowserOffline()) {
         setCloudSyncStatus('offline', null)
       } else {
@@ -300,6 +510,7 @@ async function flushPending(): Promise<void> {
       return
     }
     clearPendingWrite()
+    updateDocumentBytes(pending.state)
     setCloudSyncStatus(isBrowserOffline() ? 'offline' : 'saved', null)
     return
   }
@@ -310,6 +521,7 @@ async function flushPending(): Promise<void> {
     clearPendingWrite()
     clearCloudBaseline()
     setCloudSyncStatus('conflict', CONFLICT_MESSAGE)
+    broadcastTabMessage({ type: 'conflict', userId })
     reofferAfterConflict(userId, result)
     return
   }
@@ -360,6 +572,7 @@ export function resumePendingCloudUpload(userId: string): boolean {
     syncedJson: null,
   }
   setCloudBaselineRaw(restored)
+  updateDocumentBytes(pending.state)
   if (isBrowserOffline()) {
     setCloudSyncStatus('offline', null)
     return true
@@ -375,6 +588,7 @@ function handleOnline(): void {
   const base = getCloudBaseline()
   if (base.userId) {
     const snapshot = localSnapshot()
+    updateDocumentBytes(snapshot)
     if (localSyncJson(snapshot) !== base.syncedJson) {
       writePendingWrite(base.userId, snapshot, base.revision)
     }
@@ -419,10 +633,31 @@ export function startCloudSync(userId: string): void {
   syncRun += 1
   clearTimers()
   uploading = false
+  applyingSharedState = false
   retryAttempt = 0
   clearCloudBaseline()
   activeUserId = userId
+  updateDocumentBytes()
   useCloudSync.setState({ lastUpload: readLastUploadForUser(userId) })
+  initTabSync({
+    onFlushRequested: (requestedUserId) => {
+      if (activeUserId === requestedUserId && getCloudBaseline().userId === requestedUserId) {
+        void flushPending()
+      }
+    },
+    onUploaded: (message) => handleTabUploaded(message),
+    onConflict: (conflictUserId) => handleTabConflict(conflictUserId),
+    onLocalChange: () => adoptSharedLocalState(),
+    onBecameLeader: () => {
+      if (
+        activeUserId !== null &&
+        getCloudBaseline().userId === activeUserId &&
+        readPendingWrite()?.userId === activeUserId
+      ) {
+        void flushPending()
+      }
+    },
+  })
   setCloudSyncStatus(isBrowserOffline() ? 'offline' : 'idle', null)
 }
 
@@ -432,8 +667,10 @@ export function stopCloudSync(): void {
   syncRun += 1
   clearTimers()
   uploading = false
+  applyingSharedState = false
   retryAttempt = 0
   clearCloudBaseline()
-  useCloudSync.setState({ lastUpload: null })
+  stopTabSync()
+  useCloudSync.setState({ lastUpload: null, documentBytes: 0 })
   setCloudSyncStatus('idle', null)
 }

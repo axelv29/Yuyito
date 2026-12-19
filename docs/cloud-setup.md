@@ -259,6 +259,134 @@ Requisitos: Supabase CLI (con `npx supabase` alcanza) y estar en la carpeta
    - Si algo falla, revisá los logs en Supabase → **Edge Functions** →
      `delete-account` → **Logs**.
 
+## 7. Probar RLS con dos cuentas (F9)
+
+La seguridad de la nube descansa en RLS: cada usuario autenticado solo puede
+leer su propia fila de `user_state`/`user_state_backup`, administrar sus propios
+`devices`, y las escrituras de `user_state` pasan únicamente por
+`save_user_state` (que usa `auth.uid()`). Para comprobarlo a mano hacen falta
+**dos cuentas de prueba** (no la personal): A y B, cada una con su sesión
+iniciada en un navegador o perfil distinto de `http://localhost:5173`.
+
+En la consola de DevTools de cada navegador se puede hablar con la API REST de
+Supabase usando el token de la sesión actual:
+
+```js
+const session = JSON.parse(localStorage.getItem('yuyito.auth'))
+const url = 'https://<project-ref>.supabase.co'
+const apikey = 'sb_publishable_...' // la misma VITE_SUPABASE_ANON_KEY de .env.local
+const headers = {
+  apikey,
+  Authorization: `Bearer ${session.access_token}`,
+  'Content-Type': 'application/json',
+}
+const get = (path) => fetch(`${url}/rest/v1/${path}`, { headers }).then((r) => r.json())
+```
+
+Repetir con la cuenta A y la cuenta B. El token se renueva al recargar la app
+si pasó más de una hora.
+
+1. **Lectura propia.** Con la cuenta A:
+
+   ```js
+   await get('user_state?select=user_id,revision')
+   await get('user_state_backup?select=user_id,revision')
+   await get('devices?select=user_id,device_id,label')
+   ```
+
+   Debe devolver solo filas con el `user_id` de A. Con la cuenta B, las mismas
+   consultas deben devolver solo las filas de B; en particular, pedir la fila
+   de A por id (`user_state?user_id=eq.<id-de-A>&select=*`) debe devolver `[]`.
+
+2. **Escritura directa bloqueada en `user_state` y `user_state_backup`.**
+   Con cualquiera de las dos cuentas:
+
+   ```js
+   await fetch(`${url}/rest/v1/user_state?user_id=eq.<id-propio>`, {
+     method: 'PATCH',
+     headers,
+     body: JSON.stringify({ revision: 999 }),
+   }).then((r) => [r.status, r.statusText])
+   await fetch(`${url}/rest/v1/user_state`, {
+     method: 'POST',
+     headers: { ...headers, Prefer: 'return=representation' },
+     body: JSON.stringify({ user_id: session.user.id, schema_version: 0 }),
+   }).then((r) => [r.status, r.statusText])
+   await fetch(`${url}/rest/v1/user_state_backup?user_id=eq.<id-propio>`, {
+     method: 'DELETE',
+     headers,
+   }).then((r) => [r.status, r.statusText])
+   ```
+
+   Las tres deben rechazarse con `401`/`403` (permiso denegado): el rol
+   `authenticated` solo tiene `SELECT` en esas dos tablas, y el RLS solo deja
+   ver la fila propia. Si alguna responde `200`/`204`, la escritura directa
+   quedó habilitada y hay que cerrarla con una migración `0004_...sql`.
+
+3. **`devices` solo propias.** Con la cuenta B, obtener el `device_id` de un
+   dispositivo de A y probar:
+
+   ```js
+   await fetch(`${url}/rest/v1/devices?device_id=eq.<device-de-A>`, {
+     method: 'PATCH',
+     headers,
+     body: JSON.stringify({ label: 'prueba' }),
+   }).then((r) => [r.status, r.statusText])
+   await fetch(`${url}/rest/v1/devices?device_id=eq.<device-de-A>`, {
+     method: 'DELETE',
+     headers,
+   }).then((r) => [r.status, r.statusText])
+   await fetch(`${url}/rest/v1/devices`, {
+     method: 'POST',
+     headers: { ...headers, Prefer: 'return=representation' },
+     body: JSON.stringify({ user_id: '<id-de-A>', device_id: 'prueba-b', label: 'prueba' }),
+   }).then((r) => [r.status, r.statusText])
+   ```
+
+   El `PATCH` y el `DELETE` deben afectar `0` filas (A conserva su
+   dispositivo) y el `POST` con `user_id` ajeno debe fallar por RLS (`403`,
+   `new row violates row-level security policy`). Con `user_id` propio debe
+   funcionar.
+
+4. **RPC autenticadas.** Con la cuenta B:
+
+   - `rpc/get_pomodoro_contract` debe devolver el contrato de B (o vacío),
+     nunca el de A.
+   - `rpc/save_user_state` con la `revision` de la fila de A no puede tocar la
+     fila de A: devuelve conflicto/error de versión sobre la fila de B o deja
+     intacta la de A.
+   - `rpc/register_device` con un `device_id` nuevo debe crear la fila con
+     `user_id = auth.uid()` (el de B), no con otro.
+   - Llamar cualquier RPC como `anon` (sin `Authorization` o con la clave
+     pública sola) debe fallar con permiso denegado: las funciones están
+     revocadas para `public` y `anon`.
+
+5. **Comprobar en Table Editor.** Supabase → **Table Editor**: la fila de A y
+   su respaldo siguen intactos después de todas las tentativas de B.
+
+**Si aparece un agujero real:** no editar `0001`, `0002` ni `0003`. Crear
+`supabase/migrations/0004_<descripcion>.sql`, idempotente (pensada para correrse
+más de una vez), aplicarla en SQL Editor y repetir esta sección. Si todo pasa,
+anotar la prueba en la tabla de §18.5 de `docs/roadmap-v0.2.md`.
+
+## 8. Probar F9 a mano (endurecimiento)
+
+- **Dos pestañas.** Abrir la app en dos pestañas del mismo navegador con la
+  misma cuenta: en una crear/editar algo y comprobar en DevTools → Network que
+  hay **una sola** llamada a `save_user_state` y que la otra pestaña refresca el
+  estado sin duplicar datos.
+- **Doble cierre.** Dejar un pomodoro por vencer con dos pestañas abiertas:
+  debe aparecer **un solo** árbol y **un solo** registro de sesión. Repetir con
+  dos dispositivos/navegadores distintos.
+- **Sin red al iniciar.** DevTools → Network → Offline, recargar la app: debe
+  abrir al instante con los datos locales (sin spinner infinito) y al volver
+  Online subir lo pendiente y sincronizar.
+- **Reloj.** Adelantar el reloj de un dispositivo no debe declarar vencido el
+  pomodoro del otro: la frescura se decide con la hora del servidor.
+- **Tamaño.** En Ajustes → Cuenta debe verse el aviso al acercarse a 4 MB
+  (≈3,2 MB) y, si se supera, un mensaje claro de que no se subió nada y que los
+  datos locales se conservan.
+
 ## Si algo falla
 
 | Síntoma | Causa probable |

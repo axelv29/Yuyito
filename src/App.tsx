@@ -43,6 +43,7 @@ import { useCloudAuth } from '@/state/cloud/auth'
 import { showDecisionPrompt } from '@/state/cloud/ownership'
 import { isLocalStartBlocked } from '@/state/cloud/ownershipCore'
 import { useCloudRead } from '@/state/cloud/read'
+import { isBrowserOffline } from '@/state/cloud/syncCore'
 import { speciesForFocusMin } from '@/config/species'
 import { describeForestCountdown } from '@/logic/forest'
 import { selectActiveForest } from '@/state/selectors'
@@ -534,7 +535,10 @@ function App() {
     plans.length === 0 &&
     active === null &&
     activePlanId === null
+  // F9: sin red se abre de inmediato con lo local; al volver la conexión se
+  // reintenta la lectura y se sincroniza lo pendiente.
   const waitingForCloud =
+    !isBrowserOffline() &&
     localPristine &&
     (cloudAuthStatus === 'loading' ||
       (cloudAuthStatus === 'signed-in' &&

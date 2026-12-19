@@ -347,21 +347,31 @@ export function parseHeartbeatMs(value: unknown): number | null {
 export function applyRowOwnership(
   record: Record<string, unknown>,
   remoteActive: ActiveSession | null,
-  now: number,
+  _now: number,
   freshOverride?: boolean,
 ): void {
   const rawOwner = record.active_owner
   const ownerId =
     typeof rawOwner === 'string' && rawOwner.trim().length > 0 ? rawOwner.trim() : null
   const heartbeatAtMs = parseHeartbeatMs(record.active_heartbeat_at)
+  // F9: nunca se compara el latido de otra máquina con el reloj local. La
+  // frescura viene decidida por el servidor (freshOverride) o, si la fila
+  // trae su propia hora de servidor, se calcula contra esa marca; sin ese
+  // dato se prefiere no declarar vencido a un dueño ajeno por desfase de reloj.
+  const serverNowMs = parseHeartbeatMs(
+    [record.server_now_ms, record.server_now, record.now_ms].find(
+      (value) => value !== undefined && value !== null,
+    ),
+  )
   const has = remoteActive !== null
   const fresh =
-    has &&
-    ownerId !== null &&
-    (freshOverride !== undefined
+    has && ownerId !== null && freshOverride !== undefined
       ? freshOverride
-      : heartbeatAtMs !== null &&
-        (heartbeatAtMs >= now || now - heartbeatAtMs < HEARTBEAT_FRESH_MS))
+      : has &&
+        ownerId !== null &&
+        (serverNowMs === null || heartbeatAtMs === null
+          ? true
+          : heartbeatAtMs >= serverNowMs || serverNowMs - heartbeatAtMs < HEARTBEAT_FRESH_MS)
   const previous = useOwnership.getState().contract
   const core = useOwnership.getState()
   core.setRemoteActive(remoteActive)
