@@ -9,7 +9,12 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 // entonces borra el usuario de Auth. La clave de servicio vive solo en los
 // secretos de la Edge Function: nunca viaja al cliente ni al repo.
 
-const ALLOWED_ORIGINS = new Set(['https://yuyito-uy.vercel.app', 'http://localhost:5173'])
+const ALLOWED_ORIGINS = new Set([
+  'https://yuyito.app',
+  'https://www.yuyito.app',
+  'https://yuyito-uy.vercel.app',
+  'http://localhost:5173',
+])
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',

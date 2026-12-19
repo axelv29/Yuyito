@@ -91,7 +91,8 @@ Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
    - Nombre: `Yuyito web`.
    - **Authorized JavaScript origins**:
      - `http://localhost:5173`
-     - `https://yuyito-uy.vercel.app`
+     - `https://yuyito.app`
+     - `https://www.yuyito.app` (si se usa `www`; redirige al dominio raíz)
    - **Authorized redirect URIs** (uno solo, el de Supabase):
      - `https://<project-ref>.supabase.co/auth/v1/callback`
    - Crear y copiar el **Client ID** y el **Client secret**.
@@ -101,12 +102,15 @@ Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
 1. Supabase Dashboard → **Authentication → Providers → Google**:
    activarlo, pegar **Client ID** y **Client secret**, guardar.
 2. **Authentication → URL Configuration**:
-   - **Site URL**: `https://yuyito-uy.vercel.app`
+   - **Site URL**: `https://yuyito.app`
    - **Redirect URLs**: agregar
-     - `https://yuyito-uy.vercel.app`
-     - `https://yuyito-uy.vercel.app/**`
+     - `https://yuyito.app`
+     - `https://yuyito.app/**`
+     - `https://www.yuyito.app`
+     - `https://www.yuyito.app/**` (si se usa `www`)
      - `http://localhost:5173`
      - `http://localhost:5173/**`
+     - `https://yuyito-uy.vercel.app` y `https://yuyito-uy.vercel.app/**` solo mientras dure la transición del dominio anterior
    - Guardar.
 
    **Importante para probar en local:** `http://localhost:5173` (exacto, sin
@@ -188,7 +192,7 @@ Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
    desde **Deployments → ⋯ → Redeploy** (Vite incrusta las variables en el
    build; las que se agregan después no entran solas). Si se cargan antes del
    primer push con el código nuevo, el deploy de ese push ya las incluye.
-3. Probar el ingreso en `https://yuyito-uy.vercel.app` en una ventana de
+3. Probar el ingreso en `https://yuyito.app` en una ventana de
    incógnito.
 
 ## 6. Edge Function para borrar la cuenta (F8)
@@ -240,8 +244,9 @@ Requisitos: Supabase CLI (con `npx supabase` alcanza) y estar en la carpeta
    `npx supabase functions deploy delete-account`.
 
 4. **Orígenes permitidos.** La función responde CORS solo a
-   `https://yuyito-uy.vercel.app` y `http://localhost:5173` (los mismos que
-   Google OAuth). Si probás el borrado en una URL de Preview de Vercel, agregala
+   `https://yuyito.app`, `https://www.yuyito.app`, `http://localhost:5173` y,
+   durante la transición, el dominio anterior `https://yuyito-uy.vercel.app`
+   (los mismos que Google OAuth). Si probás el borrado en una URL de Preview de Vercel, agregala
    a `ALLOWED_ORIGINS` en `index.ts` y volvé a desplegar; hasta entonces un
    Preview recibe el error genérico y no borra nada.
 
@@ -395,9 +400,9 @@ anotar la prueba en la tabla de §18.5 de `docs/roadmap-v0.2.md`.
 
 | Síntoma | Causa probable |
 | --- | --- |
-| Al entrar vuelve a `https://yuyito-uy.vercel.app` en vez de a `http://localhost:5173` | Falta `http://localhost:5173` (exacto) en **Authentication → URL Configuration → Redirect URLs**; sin eso Supabase ignora el `redirectTo` y usa la Site URL. Verificar también que Vite corra en el puerto 5173 |
+| Al entrar vuelve a `https://yuyito.app` en vez de a `http://localhost:5173` | Falta `http://localhost:5173` (exacto) en **Authentication → URL Configuration → Redirect URLs**; sin eso Supabase ignora el `redirectTo` y usa la Site URL. Verificar también que Vite corra en el puerto 5173 |
 | La pantalla de Google muestra una URL larga en vez de "Yuyito" | En Google Cloud → **Google Auth Platform → Branding**, poner **App name** = `Yuyito` y guardar; Google puede tardar un rato en reflejar el cambio de marca |
-| Google muestra `Error 400: redirect_uri_mismatch` | El **Authorized redirect URI** de Google Cloud no coincide exactamente con el callback de Supabase. En Supabase → Authentication → Providers → Google copiá el campo **Callback URL (for OAuth)** (con el botón de copiar) y pegalo en Google Cloud → Google Auth Platform → Clients → tu cliente OAuth → **Authorized redirect URIs**. Debe ser `https://<project-ref>.supabase.co/auth/v1/callback`, sin barra final y con el mismo project ref que `VITE_SUPABASE_URL`. Guardar y esperar unos minutos. Las URLs `http://localhost:5173` y `https://yuyito-uy.vercel.app` van en **Authorized JavaScript origins**, no en redirect URIs |
+| Google muestra `Error 400: redirect_uri_mismatch` | El **Authorized redirect URI** de Google Cloud no coincide exactamente con el callback de Supabase. En Supabase → Authentication → Providers → Google copiá el campo **Callback URL (for OAuth)** (con el botón de copiar) y pegalo en Google Cloud → Google Auth Platform → Clients → tu cliente OAuth → **Authorized redirect URIs**. Debe ser `https://<project-ref>.supabase.co/auth/v1/callback`, sin barra final y con el mismo project ref que `VITE_SUPABASE_URL`. Guardar y esperar unos minutos. Las URLs `http://localhost:5173` y `https://yuyito.app` van en **Authorized JavaScript origins**, no en redirect URIs |
 | "La dirección de la app no está habilitada en Supabase" | Falta el origen en **Authentication → Redirect URLs** o el Site URL no coincide |
 | "Falta aplicar alguna migración SQL en Supabase" | Falta correr `0001_cloud_foundation.sql`, `0002_pomodoro_owner.sql`, `0003_entity_meta_conflict.sql` o alguna falló: correr la que falte en SQL Editor (la app sigue funcionando sin `0003`, pero la fusión usa el respaldo local sin metadatos) |
 | "Cancelaste el ingreso con Google" | Se cerró la ventana de Google o se apretó Cancelar; con la app en Testing, revisar que tu correo esté en Test users |

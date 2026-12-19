@@ -4,7 +4,7 @@
 
 Cada bloque de enfoque se convierte en un árbol: nace cuando empezás, crece mientras trabajás y queda marchito si lo abandonás. Sin cuentas obligatorias y sin distracciones: tu bosque vive en tu navegador. La v0.2 suma una cuenta opcional con Google para tener los datos también en la nube y usarlos en otros dispositivos.
 
-**Probalo en [yuyito-uy.vercel.app](https://yuyito-uy.vercel.app/).**
+**Probalo en [yuyito.app](https://yuyito.app/).**
 
 ![React](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
@@ -77,8 +77,8 @@ Cada **bosque** representa un objetivo: una materia, un semestre, un examen. Ade
 - **Entrar con Google** desde Ajustes → Cuenta para sincronizar el progreso entre dispositivos; sin cuenta, la app funciona igual y todo queda en el navegador.
 - Estado de subida, última subida confirmada y nombre del dispositivo editable en Ajustes → Cuenta.
 - Borrar la cuenta y todos los datos en la nube desde Ajustes → Cuenta (no borra la cuenta de Google ni el progreso local de este dispositivo).
-- [Privacidad y datos](https://yuyito-uy.vercel.app/privacidad.html): qué se guarda, dónde, para qué y cómo exportarlo o borrarlo.
-- [Condiciones del servicio](https://yuyito-uy.vercel.app/terminos.html): cómo usar Yuyito, cuenta opcional, datos, disponibilidad y cierre de cuenta.
+- [Privacidad y datos](https://yuyito.app/privacidad.html): qué se guarda, dónde, para qué y cómo exportarlo o borrarlo.
+- [Condiciones del servicio](https://yuyito.app/terminos.html): cómo usar Yuyito, cuenta opcional, datos, disponibilidad y cierre de cuenta.
 
 ## Modos de uso
 

@@ -296,7 +296,7 @@ F1 ──> F3 ──> F2 ──> F4 ──> F6 ──> F5 ──> F7 ──> F8 
 
 ## 12. Requisitos externos
 
-- **Google Cloud:** proyecto, pantalla de consentimiento OAuth (Externo, tu correo como usuario de prueba), cliente de tipo "Web" con orígenes JavaScript `http://localhost:5173` y `https://yuyito-uy.vercel.app`, y redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`.
+- **Google Cloud:** proyecto, pantalla de consentimiento OAuth (Externo, tu correo como usuario de prueba), cliente de tipo "Web" con orígenes JavaScript `http://localhost:5173` y `https://yuyito.app`, y redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`.
 - **Supabase:** proyecto, tablas y políticas de §6, RPC de escritura con compare-and-swap, Edge Function de borrado de cuenta. La base de F1/F2 ya vive en `supabase/migrations/0001_cloud_foundation.sql`.
 - **Vercel:** variables `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (producción y preview), `.env.example` en el repo y `.env*` en `.gitignore`.
 - **Guía paso a paso:** [`cloud-setup.md`](./cloud-setup.md) (Supabase, Google Cloud, `.env.local`, Vercel y pruebas de F1).

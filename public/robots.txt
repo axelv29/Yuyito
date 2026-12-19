@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://yuyito-uy.vercel.app/sitemap.xml
+Sitemap: https://yuyito.app/sitemap.xml
