@@ -224,9 +224,13 @@ export function registerDeviceInCloud(
       p_device_id: identity.id,
       p_label: identity.label,
     })
-    if (result && typeof (result as Promise<unknown>).catch === 'function') {
-      void (result as Promise<unknown>).catch(() => {})
-    }
+    // El builder de PostgREST es un thenable perezoso y no tiene `.catch`:
+    // hay que encadenar `.then` (o envolverlo en Promise.resolve) para que
+    // el pedido se envíe de verdad.
+    void Promise.resolve(result as PromiseLike<unknown>).then(
+      () => {},
+      () => {},
+    )
   } catch {
     // El nombre en la nube es cosmético: el local ya quedó guardado.
   }

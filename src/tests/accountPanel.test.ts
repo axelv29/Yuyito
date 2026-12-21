@@ -165,6 +165,28 @@ describe('nombre del dispositivo (F7)', () => {
     expect(long?.label).toHaveLength(DEVICE_LABEL_MAX_LENGTH)
     expect(readStoredDeviceIdentity(storage)?.id).toBe(device.id)
   })
+
+  it('envía register_device aunque el builder de PostgREST no tenga .catch', async () => {
+    const device = ensureDeviceIdentity()
+    let sent = false
+    const rpc = vi.fn(() => ({
+      then(onfulfilled?: (value: unknown) => unknown) {
+        sent = true
+        return Promise.resolve({ data: null, error: null }).then(onfulfilled)
+      },
+    }))
+    vi.mocked(getSupabase).mockReturnValue({ rpc } as never)
+
+    updateDeviceLabel('Celular', { syncToCloud: true })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(rpc).toHaveBeenCalledWith('register_device', {
+      p_device_id: device.id,
+      p_label: 'Celular',
+    })
+    expect(sent).toBe(true)
+  })
 })
 
 describe('última subida (F7)', () => {
