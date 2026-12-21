@@ -1,7 +1,9 @@
 import { create } from 'zustand'
+import { normalizeEntityMeta, normalizeTombstones } from '@/logic/merge'
 import { canonicalStringify, snapshotPersisted, syncableState } from './state'
 import { cloudDocumentBytes } from './size'
 import { isPersistedState } from '@/state/persist'
+import type { LocalSyncData } from './syncMeta'
 import type { PersistedV10 } from '@/state/types'
 
 /** Estado visible y discreto de la subida automática (F4). */
@@ -144,6 +146,19 @@ export interface PendingWrite {
   userId: string
   state: PersistedV10
   revision: number | null
+  /** Metadata de fusión de la cuenta, para retomarla tras cerrar sesión (F5). */
+  sync?: LocalSyncData
+}
+
+function normalizePendingSync(value: unknown): LocalSyncData | undefined {
+  if (typeof value !== 'object' || value === null) {
+    return undefined
+  }
+  const record = value as Record<string, unknown>
+  return {
+    entityMeta: normalizeEntityMeta(record.entityMeta),
+    tombstones: normalizeTombstones(record.tombstones),
+  }
 }
 
 function validRevision(value: unknown): number | null | undefined {
@@ -171,7 +186,48 @@ export function validatePending(value: unknown): PendingWrite | null {
   if (!isPersistedState(record.state)) {
     return null
   }
-  return { userId: record.userId, state: record.state, revision }
+  const sync = normalizePendingSync(record.sync)
+  return sync
+    ? { userId: record.userId, state: record.state, revision, sync }
+    : { userId: record.userId, state: record.state, revision }
+}
+
+/**
+ * Adjunta la metadata de fusión actual a una escritura pendiente existente,
+ * para no perderla cuando el navegador vuelve a su perfil local al salir.
+ */
+export function attachPendingSync(
+  sync: LocalSyncData,
+  storage: Storage | null = browserStorage(),
+): boolean {
+  if (!storage) {
+    return false
+  }
+  try {
+    const raw = storage.getItem(PENDING_KEY)
+    if (!raw) {
+      return false
+    }
+    const pending = validatePending(JSON.parse(raw))
+    if (!pending) {
+      return false
+    }
+    storage.setItem(
+      PENDING_KEY,
+      JSON.stringify({
+        userId: pending.userId,
+        state: pending.state,
+        revision: pending.revision,
+        sync: {
+          entityMeta: normalizeEntityMeta(sync.entityMeta),
+          tombstones: normalizeTombstones(sync.tombstones),
+        },
+      }),
+    )
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function readPendingWrite(storage: Storage | null = browserStorage()): PendingWrite | null {

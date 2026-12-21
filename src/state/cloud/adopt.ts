@@ -31,9 +31,38 @@ import {
   snapshotPersisted,
   type RemoteReadResult,
 } from './state'
-import { currentLocalSyncData, emptyLocalSyncData, writeLocalSyncMeta } from './syncMeta'
+import {
+  currentLocalSyncData,
+  emptyLocalSyncData,
+  readLocalSyncMeta,
+  writeLocalSyncMeta,
+} from './syncMeta'
 import { broadcastTabMessage } from './tabSync'
-import { PERSIST_VERSION, STORAGE_KEY } from '@/state/persist'
+import { PERSIST_VERSION } from '@/state/persist'
+import {
+  browserStorage,
+  discardPreCloudBackups,
+  ensurePreCloudBackup,
+  latestPreCloudBackupKey,
+  readCloudOwnerId,
+  restorePreCloudBackup,
+  saveMergedLocalProfile,
+  takeOverAccountProfile,
+  writeCloudOwnerId,
+} from './localProfile'
+
+export {
+  CLOUD_OWNER_KEY,
+  PRE_CLOUD_PREFIX,
+  discardPreCloudBackups,
+  ensurePreCloudBackup,
+  latestPreCloudBackupKey,
+  listPreCloudBackupKeys,
+  preCloudBackupKey,
+  readCloudOwnerId,
+  restorePreCloudBackup,
+  writeCloudOwnerId,
+} from './localProfile'
 import { useStore, type Notice } from '@/state/store'
 import type { PersistedV10 } from '@/state/types'
 
@@ -193,152 +222,6 @@ export function planAdoption({
       otherAccount,
       recovered: remote.kind === 'recovered',
     },
-  }
-}
-
-/* -------------------------------------------------------------------------- */
-/* Respaldo local previo a la nube y dueño local                              */
-/* -------------------------------------------------------------------------- */
-
-export const PRE_CLOUD_PREFIX = 'yuyito.pre-cloud-'
-export const CLOUD_OWNER_KEY = 'yuyito.cloud-owner'
-
-function browserStorage(): Storage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage
-  } catch {
-    return null
-  }
-}
-
-export function preCloudBackupKey(now: number): string {
-  const stamp = new Date(now).toISOString().replace(/[:.]/g, '-')
-  return `${PRE_CLOUD_PREFIX}${stamp}`
-}
-
-export function listPreCloudBackupKeys(storage: Storage | null): string[] {
-  if (!storage) {
-    return []
-  }
-  try {
-    const keys: string[] = []
-    for (let index = 0; index < storage.length; index += 1) {
-      const key = storage.key(index)
-      if (key !== null && key.startsWith(PRE_CLOUD_PREFIX)) {
-        keys.push(key)
-      }
-    }
-    return keys.sort()
-  } catch {
-    return []
-  }
-}
-
-export function latestPreCloudBackupKey(storage: Storage | null): string | null {
-  const keys = listPreCloudBackupKeys(storage)
-  return keys.length > 0 ? keys[keys.length - 1] : null
-}
-
-/**
- * Copia el guardado local tal cual a `yuyito.pre-cloud-<fecha>` antes de
- * cualquier escritura con la nube. Si ya había una copia, no crea otra: la
- * primera es la que guarda el estado previo a conectar la nube.
- */
-export function ensurePreCloudBackup(
-  storage: Storage | null,
-  now: number,
-): { key: string | null; failed: boolean } {
-  if (!storage) {
-    return { key: null, failed: true }
-  }
-  try {
-    const existing = latestPreCloudBackupKey(storage)
-    if (existing) {
-      return { key: existing, failed: false }
-    }
-    const raw = storage.getItem(STORAGE_KEY)
-    if (raw === null) {
-      return { key: null, failed: false }
-    }
-    const key = preCloudBackupKey(now)
-    storage.setItem(key, raw)
-    return { key, failed: false }
-  } catch {
-    return { key: null, failed: true }
-  }
-}
-
-export function discardPreCloudBackups(storage: Storage | null): void {
-  if (!storage) {
-    return
-  }
-  try {
-    for (const key of listPreCloudBackupKeys(storage)) {
-      storage.removeItem(key)
-    }
-  } catch {
-    // Si el almacenamiento no deja borrar, la copia queda; no es destructivo.
-  }
-}
-
-/** Restaura el guardado previo a la nube tal cual estaba (el llamador recarga). */
-export function restorePreCloudBackup(storage: Storage | null): boolean {
-  if (!storage) {
-    return false
-  }
-  try {
-    const key = latestPreCloudBackupKey(storage)
-    if (!key) {
-      return false
-    }
-    const raw = storage.getItem(key)
-    if (raw === null) {
-      return false
-    }
-    storage.setItem(STORAGE_KEY, raw)
-    discardPreCloudBackups(storage)
-    return true
-  } catch {
-    return false
-  }
-}
-
-export function readCloudOwnerId(storage: Storage | null = browserStorage()): string | null {
-  if (!storage) {
-    return null
-  }
-  try {
-    const raw = storage.getItem(CLOUD_OWNER_KEY)
-    if (!raw) {
-      return null
-    }
-    const parsed: unknown = JSON.parse(raw)
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      'userId' in parsed &&
-      typeof (parsed as { userId?: unknown }).userId === 'string'
-    ) {
-      const userId = (parsed as { userId: string }).userId
-      return userId.length > 0 ? userId : null
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
-export function writeCloudOwnerId(
-  userId: string | null,
-  storage: Storage | null = browserStorage(),
-): void {
-  if (!storage || !userId) {
-    return
-  }
-  try {
-    storage.setItem(CLOUD_OWNER_KEY, JSON.stringify({ userId }))
-  } catch {
-    // Sin dueño anotado se vuelve a preguntar al abrir; no bloquea nada.
   }
 }
 
@@ -776,6 +659,9 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
     }
 
     if (picked === 'start-fresh') {
+      if (userId) {
+        takeOverAccountProfile(userId, local, currentLocalSyncData(now))
+      }
       const fresh = freshLocalState(local)
       if (userId) {
         armCloudSync(userId, offer.remoteRevision, fresh)
@@ -804,6 +690,7 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
         return
       }
       if (userId) {
+        takeOverAccountProfile(userId, local, currentLocalSyncData(now))
         armCloudSync(userId, offer.remoteRevision, offer.remoteState)
       }
       writeLocalSyncMeta({
@@ -827,7 +714,8 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
     }
 
     if (picked === 'upload-local') {
-      const result = await upload(local, currentLocalSyncData(now))
+      const localSync = currentLocalSyncData(now)
+      const result = await upload(local, localSync)
       if (run !== carryOn) {
         return
       }
@@ -841,6 +729,7 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
       }
       if (result.kind === 'saved') {
         if (userId) {
+          takeOverAccountProfile(userId, local, localSync)
           recordCloudUpload(userId)
           armCloudSync(userId, result.revision, local)
           broadcastTabMessage({
@@ -920,6 +809,9 @@ export const useCloudAdopt = create<CloudAdoptState>((set, get) => ({
           tombstones: mergeResult.tombstones,
         })
         applyLocalState(merged, now, mergeNotice)
+        if (userId) {
+          saveMergedLocalProfile(userId, snapshotPersisted(useStore.getState()), readLocalSyncMeta())
+        }
         markOwner()
         if (userId) {
           broadcastTabMessage({

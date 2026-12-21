@@ -32,7 +32,13 @@ import {
   setCloudSyncStatus,
 } from './syncCore'
 import { resumePendingCloudUpload, runCloudSilent, stopCloudSync } from './sync'
-import { syncDataFromRow, writeLocalSyncMeta, writeMergedLocalSyncMeta } from './syncMeta'
+import {
+  readLocalSyncMeta,
+  syncDataFromRow,
+  writeLocalSyncMeta,
+  writeMergedLocalSyncMeta,
+} from './syncMeta'
+import { takeOverAccountProfile } from './localProfile'
 import { useStore } from '@/state/store'
 import type { PersistedV10 } from '@/state/types'
 
@@ -145,6 +151,10 @@ export function handleRemoteRow(
   })
 
   if (plan.action === 'adopt') {
+    if (userId) {
+      // Antes de que la cuenta reemplace al perfil activo, se guarda el local.
+      takeOverAccountProfile(userId, local, readLocalSyncMeta())
+    }
     const armed = Boolean(userId) && isPristineState(useStore.getState())
     if (armed && userId) {
       // Se arma antes de bajar: si la bajada reconcilia un enfoque vencido, ese
@@ -171,6 +181,9 @@ export function handleRemoteRow(
   }
 
   if (plan.action === 'none') {
+    if (userId) {
+      takeOverAccountProfile(userId, local, readLocalSyncMeta())
+    }
     if (plan.markOwner && userId) {
       writeCloudOwnerId(userId)
     }
@@ -302,6 +315,7 @@ export async function refreshRemoteRow(userId: string, now: number): Promise<boo
       return false
     }
     const latestLocal = useStore.getState()
+    takeOverAccountProfile(userId, snapshotPersisted(latestLocal), readLocalSyncMeta())
     writeMergedLocalSyncMeta(syncDataFromRow(record), now)
     runCloudSilent(() => {
       useStore.setState({
@@ -327,6 +341,7 @@ export async function refreshRemoteRow(userId: string, now: number): Promise<boo
   }
 
   const latestLocal = useStore.getState()
+  takeOverAccountProfile(userId, snapshotPersisted(latestLocal), readLocalSyncMeta())
   writeMergedLocalSyncMeta(syncDataFromRow(record), now)
   runCloudSilent(() => {
     useStore.setState({

@@ -10,9 +10,10 @@ import { clearLastUpload, clearPendingWrite } from './syncCore'
  *
  * Claves locales que se limpian al borrar la cuenta (fuera de PersistedV10):
  * `yuyito.cloud-owner`, `yuyito.pending` y `yuyito.last-sync`. El progreso
- * local (`yuyito`), la identidad del dispositivo (`yuyito.device`), los
- * metadatos de fusión (`yuyito.sync`) y las copias `yuyito.pre-cloud-*` quedan
- * intactos en el dispositivo.
+ * local (`yuyito`), el perfil local guardado (`yuyito.local`), la identidad
+ * del dispositivo (`yuyito.device`), los metadatos de fusión (`yuyito.sync`) y
+ * las copias `yuyito.pre-cloud-*` quedan intactos en el dispositivo; cerrar
+ * sesión devuelve el navegador a su perfil local.
  */
 
 export const DELETE_ACCOUNT_FUNCTION = 'delete-account'

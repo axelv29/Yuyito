@@ -12,7 +12,18 @@ import { useCloudRead } from './readStatus'
 import { getOwnershipSyncBridge } from './ownershipCore'
 import { cloudDocumentBytes } from './size'
 import { canonicalStringify, composeAdoptedState, snapshotPersisted, syncableState } from './state'
-import { currentLocalSyncData, writeMergedLocalSyncMeta } from './syncMeta'
+import {
+  currentLocalSyncData,
+  emptyLocalSyncData,
+  readLocalSyncMeta,
+  writeLocalSyncMeta,
+  writeMergedLocalSyncMeta,
+} from './syncMeta'
+import {
+  readAccountActiveUserId,
+  readLocalProfile,
+  takeOverAccountProfile,
+} from './localProfile'
 import { broadcastTabMessage, initTabSync, isTabLeader, stopTabSync } from './tabSync'
 import {
   clearCloudBaseline,
@@ -334,6 +345,7 @@ function reofferAfterConflict(
     return
   }
   if (plan.action === 'adopt') {
+    takeOverAccountProfile(userId, local, readLocalSyncMeta())
     writeCloudOwnerId(userId)
     writeMergedLocalSyncMeta(
       { entityMeta: result.entityMeta, tombstones: result.tombstones },
@@ -357,6 +369,7 @@ function reofferAfterConflict(
     })
     return
   }
+  takeOverAccountProfile(userId, local, readLocalSyncMeta())
   if (plan.markOwner) {
     writeCloudOwnerId(userId)
   }
@@ -562,6 +575,33 @@ export function resumePendingCloudUpload(userId: string): boolean {
   if (!pending || pending.userId !== userId) {
     return false
   }
+
+  // Al volver a entrar con una escritura pendiente, el navegador puede estar
+  // en su perfil local: se guarda ese perfil y la cuenta recupera el suyo.
+  const wasAccountActive = readAccountActiveUserId() !== null
+  const hadLocalProfile = readLocalProfile() !== null
+  const ownerId = readCloudOwnerId()
+  const activeBefore = localSnapshot()
+  const activeSyncBefore = readLocalSyncMeta()
+  if (!wasAccountActive) {
+    takeOverAccountProfile(userId, activeBefore, activeSyncBefore)
+  }
+  if (pending.sync) {
+    writeLocalSyncMeta(pending.sync)
+  } else if (!wasAccountActive && !(!hadLocalProfile && ownerId === userId)) {
+    writeLocalSyncMeta(emptyLocalSyncData())
+  }
+  if (canonicalStringify(activeBefore) !== canonicalStringify(pending.state)) {
+    const next = composeAdoptedState(pending.state, activeBefore)
+    useStore.setState({
+      ...next,
+      pendingBreak: false,
+      pendingOpenContinue: false,
+      notice: null,
+    })
+    useStore.getState().reconcile(Date.now())
+  }
+
   ensureListeners()
   activeUserId = userId
   clearTimers()

@@ -293,7 +293,7 @@
           dispositivo. La cuenta con Google es opcional y suma la sincronización en la nube. Acá
           explicamos con claridad qué se guarda en cada caso, dónde, para qué y cómo borrarlo.
         </p>
-        <p class="updated">Última actualización: 19 de diciembre de 2026</p>
+        <p class="updated">Última actualización: 20 de diciembre de 2026</p>
       </header>
 
       <section class="card summary" aria-label="En resumen">
@@ -312,8 +312,8 @@
             vende ni cede tus datos a terceros.
           </li>
           <li>
-            <strong>Borrar:</strong> podés cerrar sesión cuando quieras (el progreso local queda) o
-            borrar tu cuenta y todos tus datos en la nube desde Ajustes → Cuenta.
+            <strong>Borrar:</strong> podés cerrar sesión cuando quieras (el navegador vuelve a tu
+            bosque local) o borrar tu cuenta y todos tus datos en la nube desde Ajustes → Cuenta.
           </li>
         </ul>
       </section>
@@ -347,9 +347,23 @@
             cambió cada cosa.
           </li>
           <li>
+            <strong><code>yuyito.local</code></strong>
+            Tu bosque local de este navegador guardado aparte mientras tenés una cuenta abierta. Al
+            cerrar sesión, Yuyito lo devuelve a la pantalla; si elegiste Fusionar, guarda el
+            resultado de la fusión. Se conserva al borrar la cuenta.
+          </li>
+          <li>
+            <strong><code>yuyito.account-active</code></strong>
+            Solo mientras hay una cuenta abierta: indica qué cuenta está usando el progreso activo y
+            que tu bosque local está guardado en <code>yuyito.local</code>. Se borra al cerrar
+            sesión.
+          </li>
+          <li>
             <strong><code>yuyito.pending</code></strong>
             Si un cambio no se pudo subir (por ejemplo, sin conexión), guarda una copia del último
-            estado pendiente y el identificador de la cuenta a la que corresponde.
+            estado pendiente, el identificador de la cuenta a la que corresponde y, si cerraste
+            sesión con cambios sin subir, los metadatos de fusión de esa cuenta para retomarlos al
+            volver.
           </li>
           <li>
             <strong><code>yuyito.cloud-owner</code></strong>
@@ -527,9 +541,12 @@
       <section class="card" aria-labelledby="sesion">
         <h2 id="sesion">Qué pasa al cerrar sesión</h2>
         <p>
-          Al cerrar sesión, tu progreso local queda guardado en este dispositivo y tu copia en la
-          nube no se borra. Si tenías cambios sin subir, se conservan pendientes para la próxima vez
-          que entres con la misma cuenta. Podés seguir usando Yuyito sin cuenta con normalidad.
+          Al cerrar sesión, Yuyito devuelve este navegador al bosque local que tenías antes de entrar
+          a la cuenta; el progreso de la cuenta queda en la nube y su copia local se guarda aparte
+          mientras la sesión está abierta. Si al entrar elegiste Fusionar, tu bosque local pasa a
+          ser el estado fusionado. Tu copia en la nube no se borra. Si tenías cambios sin subir, se
+          conservan pendientes para la próxima vez que entres con la misma cuenta. Podés seguir
+          usando Yuyito sin cuenta con normalidad.
         </p>
       </section>
 

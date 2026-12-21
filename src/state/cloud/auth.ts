@@ -4,6 +4,7 @@ import { getSupabase, hasCloudConfig } from './client'
 import { initOwnership, refreshOwnershipNow, stopOwnership } from './ownership'
 import { resetCloudRead, startCloudRead, useCloudRead } from './read'
 import { startCloudSync } from './sync'
+import { leaveAccountProfile, readAccountActiveUserId } from './localProfile'
 
 export interface CloudAccount {
   id: string
@@ -205,9 +206,11 @@ async function prepareUserRow(userId: string): Promise<void> {
 
 function applySession(user: User | null): void {
   if (!user) {
+    const previous = currentUserId
     currentUserId = null
     stopOwnership()
     resetCloudRead()
+    leaveAccountProfile(previous)
     useCloudAuth.setState((state) => ({
       status: 'signed-out',
       account: null,
@@ -219,7 +222,8 @@ function applySession(user: User | null): void {
   }
 
   const account = accountFromUser(user)
-  const isNewAccount = currentUserId !== account.id
+  const previous = currentUserId
+  const isNewAccount = previous !== account.id
   currentUserId = account.id
 
   useCloudAuth.setState({ status: 'signed-in', account, error: null })
@@ -227,6 +231,17 @@ function applySession(user: User | null): void {
 
   if (isNewAccount) {
     resetCloudRead()
+    if (previous !== null) {
+      // Cambio directo de una cuenta a otra: primero vuelve el perfil local.
+      leaveAccountProfile(previous)
+    } else {
+      // Al recargar con una sesión de otra cuenta, el perfil activo todavía es
+      // el de la cuenta anterior; se restaura el perfil local antes de leer.
+      const marker = readAccountActiveUserId()
+      if (marker !== null && marker !== account.id) {
+        leaveAccountProfile(marker)
+      }
+    }
     // Diferido para no encadenar llamadas de red dentro del callback de Auth.
     setTimeout(() => {
       if (currentUserId !== account.id) {
@@ -352,6 +367,7 @@ export const useCloudAuth = create<CloudAuthState>((set) => ({
       return
     }
 
+    const previous = currentUserId
     set({ busy: true, error: null })
 
     try {
@@ -375,6 +391,7 @@ export const useCloudAuth = create<CloudAuthState>((set) => ({
     currentUserId = null
     stopOwnership()
     resetCloudRead()
+    leaveAccountProfile(previous)
     set({
       busy: false,
       status: 'signed-out',
