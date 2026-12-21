@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { SignOutChoice } from '@/state/cloud/auth'
 
 const OPTIONS: { value: SignOutChoice; label: string; description: string }[] = [
@@ -52,7 +53,9 @@ export function SignOutDialog({ busy, onClose, onConfirm }: SignOutDialogProps) 
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [busy, onClose])
 
-  return (
+  // Portal al body: el panel de Ajustes vive dentro de cards con animación y
+  // scroll propio; así el diálogo siempre queda centrado en la pantalla.
+  return createPortal(
     <div
       className="dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
       role="presentation"
@@ -121,6 +124,7 @@ export function SignOutDialog({ busy, onClose, onConfirm }: SignOutDialogProps) 
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
