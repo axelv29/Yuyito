@@ -12,6 +12,7 @@ import { updateDeviceLabel } from '@/state/cloud/ownership'
 import { useOwnership } from '@/state/cloud/ownershipCore'
 import { useCloudSync } from '@/state/cloud/syncCore'
 import { DeleteAccountDialog } from './DeleteAccountDialog'
+import { SignOutDialog } from './SignOutDialog'
 import { PencilIcon, TrashIcon } from './icons'
 
 /** Aviso preventivo y de tope de tamaño del documento en la nube (F9). */
@@ -253,6 +254,7 @@ export function AccountSection() {
   const lastUpload = useCloudSync((state) => state.lastUpload)
   const [now] = useState(() => Date.now())
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [signOutOpen, setSignOutOpen] = useState(false)
   const [deletedNotice, setDeletedNotice] = useState<string | null>(null)
 
   return (
@@ -272,7 +274,8 @@ export function AccountSection() {
             <div className="account-actions">
               <AccountAction
                 label={busy ? 'Cerrando sesión…' : 'Cerrar sesión'}
-                onClick={() => void signOut()}
+                hasPopup
+                onClick={() => setSignOutOpen(true)}
                 disabled={busy}
               >
                 <LogOut />
@@ -324,6 +327,7 @@ export function AccountSection() {
                 className="btn btn-secondary btn--sm"
                 onClick={() => {
                   setDeletedNotice(null)
+                  setSignOutOpen(false)
                   void signInWithGoogle()
                 }}
                 disabled={busy || status === 'loading'}
@@ -372,6 +376,21 @@ export function AccountSection() {
           Condiciones del servicio
         </a>
       </p>
+
+      {signOutOpen && status === 'signed-in' && account && (
+        <SignOutDialog
+          busy={busy}
+          onClose={() => {
+            if (!busy) {
+              setSignOutOpen(false)
+            }
+          }}
+          onConfirm={async (choice) => {
+            await signOut(choice)
+            setSignOutOpen(false)
+          }}
+        />
+      )}
 
       {deleteOpen && (
         <DeleteAccountDialog

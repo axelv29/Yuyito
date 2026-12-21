@@ -4,7 +4,14 @@ import { getSupabase, hasCloudConfig } from './client'
 import { initOwnership, refreshOwnershipNow, stopOwnership } from './ownership'
 import { resetCloudRead, startCloudRead, useCloudRead } from './read'
 import { startCloudSync } from './sync'
-import { leaveAccountProfile, readAccountActiveUserId } from './localProfile'
+import {
+  keepAccountProfileAsLocal,
+  leaveAccountProfile,
+  readAccountActiveUserId,
+} from './localProfile'
+import { snapshotPersisted } from './state'
+import { readLocalSyncMeta } from './syncMeta'
+import { useStore } from '@/state/store'
 
 export interface CloudAccount {
   id: string
@@ -16,6 +23,9 @@ export interface CloudAccount {
 export type CloudAuthStatus = 'disabled' | 'loading' | 'signed-out' | 'signed-in'
 export type CloudRowState = 'idle' | 'preparing' | 'ready' | 'error'
 
+/** Qué hacer con los datos del navegador al cerrar sesión. */
+export type SignOutChoice = 'restore' | 'keep'
+
 interface CloudAuthState {
   status: CloudAuthStatus
   account: CloudAccount | null
@@ -24,7 +34,7 @@ interface CloudAuthState {
   rowState: CloudRowState
   rowError: string | null
   signInWithGoogle: () => Promise<void>
-  signOut: () => Promise<void>
+  signOut: (choice?: SignOutChoice) => Promise<void>
   dismissError: () => void
 }
 
@@ -361,13 +371,17 @@ export const useCloudAuth = create<CloudAuthState>((set) => ({
     }
   },
 
-  signOut: async () => {
+  signOut: async (choice = 'restore') => {
     const supabase = getSupabase()
     if (!supabase) {
       return
     }
 
     const previous = currentUserId
+    // Se captura antes de cerrar sesión: el callback de Auth puede restaurar
+    // el perfil local mientras tanto y «Conservar» debe poder deshacerlo.
+    const keepState = choice === 'keep' ? snapshotPersisted(useStore.getState()) : null
+    const keepSync = choice === 'keep' ? readLocalSyncMeta() : null
     set({ busy: true, error: null })
 
     try {
@@ -391,7 +405,11 @@ export const useCloudAuth = create<CloudAuthState>((set) => ({
     currentUserId = null
     stopOwnership()
     resetCloudRead()
-    leaveAccountProfile(previous)
+    if (keepState && keepSync) {
+      keepAccountProfileAsLocal(keepState, keepSync, previous)
+    } else {
+      leaveAccountProfile(previous)
+    }
     set({
       busy: false,
       status: 'signed-out',

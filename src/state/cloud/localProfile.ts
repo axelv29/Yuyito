@@ -393,6 +393,32 @@ export function restoreLocalProfile(
 }
 
 /**
+ * Conserva como perfil local el estado que estaba activo con la cuenta
+ * («Conservar los datos actuales» al cerrar sesión): deja ese estado en
+ * `yuyito`, `yuyito.sync` y el store, conserva la escritura pendiente de la
+ * cuenta con su metadata y limpia la marca de cuenta activa.
+ */
+export function keepAccountProfileAsLocal(
+  state: PersistedV10,
+  sync: LocalSyncData,
+  userId: string | null,
+  storage: Storage | null = browserStorage(),
+  now: number = Date.now(),
+): boolean {
+  const marker = readAccountActiveUserId(storage)
+  const pending = readPendingWrite(storage)
+  const target = marker ?? userId
+  if (pending && target && pending.userId === target) {
+    attachPendingSync(sync, storage)
+  }
+  if (!writeLocalProfile(state, sync, storage)) {
+    return leaveAccountProfile(userId, storage, now)
+  }
+  clearAccountActive(storage)
+  return restoreLocalProfile(storage, now)
+}
+
+/**
  * Al cerrar sesión (o cambiar de cuenta) devuelve el navegador al perfil local
  * previo. Si hay una escritura pendiente de la cuenta, le adjunta la metadata
  * de fusión antes de pisar `yuyito.sync` para poder retomarla al volver.

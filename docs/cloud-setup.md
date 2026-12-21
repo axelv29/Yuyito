@@ -166,8 +166,9 @@ Hace falta: una cuenta de Google y una cuenta de Supabase (plan gratuito).
    flujo PKCE; la app lo canjea sola por la sesión y lo borra de la barra de
    direcciones al quedar la sesión iniciada.
 7. Recargar la app: la sesión sigue iniciada.
-8. **Cerrar sesión**: vuelve el botón **Entrar con Google** y el progreso local
-   del navegador queda intacto.
+8. **Cerrar sesión**: aparece la card para elegir entre volver a tus datos
+   anteriores (recomendada) o conservar los datos actuales como bosque local;
+   luego vuelve el botón **Entrar con Google**.
 
 ## 5. Producción (Vercel)
 

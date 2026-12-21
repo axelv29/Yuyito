@@ -410,4 +410,53 @@ describe('perfil local del navegador', () => {
     expect(storage.getItem(PENDING_KEY)).toBeNull()
     expect(storage.getItem(LOCAL_PROFILE_KEY)).not.toBeNull()
   })
+
+  it('Conservar los datos actuales deja el bosque de la cuenta como perfil local', async () => {
+    const local = localWithProgress()
+    const account = remoteWithProgress()
+    setLocalState(account)
+    writeLocalProfile(local, localSyncMark(10), storage)
+    storage.setItem(ACCOUNT_ACTIVE_KEY, JSON.stringify({ userId: USER }))
+    writeLocalSyncMeta(localSyncMark(700), storage)
+    writePendingWrite(USER, account, 4, storage)
+    mockRpc(() => null)
+
+    await useCloudAuth.getState().signOut('keep')
+
+    expect(useCloudAuth.getState().status).toBe('signed-out')
+    expect(useStore.getState().forests[0]?.name).toBe('Bosque nube')
+    expect(useStore.getState().trees.map((tree) => tree.id)).toEqual(['tree-remote'])
+    expect(readAccountActiveUserId(storage)).toBeNull()
+    const profile = readLocalProfile(storage)
+    expect(profile?.state.forests[0]?.name).toBe('Bosque nube')
+    expect(profile?.state.trees.map((tree) => tree.id)).toEqual(['tree-remote'])
+    expect(profile?.sync.entityMeta.forests[DEFAULT_FOREST_ID]?.name).toBe(700)
+    expect(readLocalSyncMeta(storage).entityMeta.forests[DEFAULT_FOREST_ID]?.name).toBe(700)
+    const pending = readPendingWrite(storage)
+    expect(pending?.userId).toBe(USER)
+    expect(pending?.sync?.entityMeta.forests[DEFAULT_FOREST_ID]?.name).toBe(700)
+  })
+
+  it('Conservar los datos actuales sobrevive si Auth restaura el local durante el cierre', async () => {
+    const local = localWithProgress()
+    setLocalState(remoteWithProgress())
+    writeLocalProfile(local, localSyncMark(10), storage)
+    storage.setItem(ACCOUNT_ACTIVE_KEY, JSON.stringify({ userId: USER }))
+    const signOutMock = vi.fn(async () => {
+      // Simula el callback de Auth que restaura el perfil local antes de que
+      // termine la promesa de cierre de sesión.
+      leaveAccountProfile(USER, storage, NOW)
+      return { error: null }
+    })
+    vi.mocked(getSupabase).mockReturnValue({
+      auth: { signOut: signOutMock },
+    } as never)
+
+    await useCloudAuth.getState().signOut('keep')
+
+    expect(signOutMock).toHaveBeenCalledTimes(1)
+    expect(useStore.getState().forests[0]?.name).toBe('Bosque nube')
+    expect(readLocalProfile(storage)?.state.forests[0]?.name).toBe('Bosque nube')
+    expect(readAccountActiveUserId(storage)).toBeNull()
+  })
 })
